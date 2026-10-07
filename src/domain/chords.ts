@@ -1,4 +1,7 @@
+import { parseChord } from "./chordpro";
+import { notePitch } from "./transpose";
 import type { ChordVoicing, Instrument } from "./types";
+import { chordQuality, generateShapes } from "./voicings";
 
 const TUNINGS: Record<Instrument, string[]> = {
   guitar: ["E", "A", "D", "G", "B", "E"],
@@ -74,8 +77,70 @@ function toVoicings(instrument: Instrument, rows: VoicingRow[]): ChordVoicing[] 
 
 export const BUILTIN_VOICINGS: ChordVoicing[] = [...toVoicings("guitar", GUITAR), ...toVoicings("ukulele", UKULELE)];
 
+const cache = new Map<string, ChordVoicing[]>();
+
+/** Absolute frets of a voicing, so curated and generated shapes can be compared. */
+function absoluteFrets(voicing: ChordVoicing): number[] {
+  return voicing.frets.map((fret) => fret > 0 ? fret + voicing.baseFret - 1 : fret);
+}
+
+/** Root pitch, quality key and slash bass of a chord name; unknown suffixes fall back to the plain triad. */
+function chordParts(chord: string): { root: number; quality: string; bass?: number } | undefined {
+  const parsed = parseChord(chord);
+  if (!parsed) return undefined;
+  const root = notePitch(`${parsed.root}${parsed.accidental}`);
+  if (root === undefined) return undefined;
+  const quality = chordQuality(parsed.suffix) ?? (/^m(?!aj)/.test(parsed.suffix) ? "m" : "");
+  const bass = parsed.bass ? notePitch(`${parsed.bass.root}${parsed.bass.accidental}`) : undefined;
+  return { root, quality, bass: bass === root ? undefined : bass };
+}
+
+/**
+ * Every known voicing of a chord, preferred first: the curated open shape when there is one,
+ * then shapes found by searching the fretboard.
+ */
+export function findVoicings(chord: string, instrument: Instrument = "guitar"): ChordVoicing[] {
+  const cacheKey = `${instrument}:${chord}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
+  const parts = chordParts(chord);
+  if (!parts) return [];
+  // The ukulele has no bass string to carry a slash note, so it plays the chord itself.
+  const bass = instrument === "guitar" ? parts.bass : undefined;
+  const curated = bass === undefined
+    ? BUILTIN_VOICINGS.filter((item) => {
+      const other = item.instrument === instrument ? chordParts(item.chord) : undefined;
+      return other?.root === parts.root && other.quality === parts.quality && other.bass === undefined;
+    }).map((item) => ({ ...item, chord }))
+    : [];
+  const taken = new Set(curated.map((item) => absoluteFrets(item).join(",")));
+  const generated = generateShapes(instrument, parts.root, parts.quality, bass)
+    .filter((shape) => !taken.has(shape.frets.join(",")))
+    .map((shape, index): ChordVoicing => {
+      const fretted = shape.frets.filter((fret) => fret > 0);
+      const lowest = fretted.length ? Math.min(...fretted) : 0;
+      const highest = fretted.length ? Math.max(...fretted) : 0;
+      const baseFret = highest <= 5 ? 1 : lowest;
+      const shift = baseFret - 1;
+      const position = baseFret === 1 ? "開放把位" : `第 ${baseFret} 格`;
+      return {
+        id: `generated-${instrument}-${chord}-${index}`,
+        instrument,
+        chord,
+        name: `${chord} ${INSTRUMENT_NAMES[instrument]}${position}`,
+        tuning: TUNINGS[instrument],
+        baseFret,
+        frets: shape.frets.map((fret) => fret > 0 ? fret - shift : fret),
+        fingers: shape.fingers,
+        barres: shape.barre === undefined ? undefined : [shape.barre - shift],
+        builtin: true,
+      };
+    });
+  const voicings = [...curated, ...generated];
+  cache.set(cacheKey, voicings);
+  return voicings;
+}
+
 export function findVoicing(chord: string, instrument: Instrument = "guitar"): ChordVoicing | undefined {
-  const voicings = BUILTIN_VOICINGS.filter((item) => item.instrument === instrument);
-  return voicings.find((item) => item.chord === chord)
-    ?? voicings.find((item) => item.chord === chord.replace(/maj7|m7|sus\d?|add\d+|7/g, (part) => part.startsWith("m") ? "m" : ""));
+  return findVoicings(chord, instrument)[0];
 }

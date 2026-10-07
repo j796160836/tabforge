@@ -25,6 +25,13 @@ export function ChordDiagram({ voicing, compact = false, scale = 1, showTitle = 
       {[0, 1, 2, 3, 4, 5].map((fret) => (
         <line key={`f${fret}`} x1={left} x2={left + neckWidth} y1={top + fret * fretGap} y2={top + fret * fretGap} className={fret === 0 && voicing.baseFret === 1 ? "nut" : ""} />
       ))}
+      {(voicing.barres ?? []).map((barre) => {
+        const covered = voicing.frets.flatMap((fret, string) => fret === barre ? [string] : []);
+        if (covered.length < 2) return null;
+        const from = left + covered[0] * stringGap;
+        const to = left + covered[covered.length - 1] * stringGap;
+        return <rect key={`b${barre}`} x={from - dotRadius} y={top + (barre - .5) * fretGap - dotRadius} width={to - from + dotRadius * 2} height={dotRadius * 2} rx={dotRadius} className="finger-dot barre" />;
+      })}
       {voicing.frets.map((fret, string) => {
         const x = left + string * stringGap;
         if (fret === -1) return <text key={string} x={x} y={top - 5} textAnchor="middle" className="string-state">×</text>;

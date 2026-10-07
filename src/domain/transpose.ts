@@ -7,6 +7,11 @@ const PITCH: Record<string, number> = Object.fromEntries([
   ...FLATS.map((note, index) => [note, index]),
 ]);
 
+/** Pitch class (0 = C) of a note name such as "F#" or "Bb". */
+export function notePitch(note: string): number | undefined {
+  return PITCH[note];
+}
+
 export const ALL_KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
 const FLAT_KEYS = new Set(["F", "Bb", "Eb", "Ab", "Db", "Gb", "Cm", "Dm", "Fm", "Gm", "Bbm", "Ebm"]);
