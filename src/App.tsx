@@ -16,7 +16,14 @@ import "./App.css";
 
 type Workspace = "library" | "viewer" | "editor";
 type EditorMode = "source" | "visual";
-type Theme = "light" | "dark";
+type Theme = "light" | "eink" | "dark";
+
+// Toggle order and labels; the button shows the current theme.
+const THEMES: Record<Theme, { next: Theme; icon: string; label: string; color: string }> = {
+  light: { next: "eink", icon: "☀", label: "淺色模式", color: "#ede7dc" },
+  eink: { next: "dark", icon: "E", label: "電子紙模式", color: "#ffffff" },
+  dark: { next: "light", icon: "☾", label: "深色模式", color: "#0e0c0a" },
+};
 
 const COMMON_CHORDS = ["C", "Cm", "C7", "D", "Dm", "D7", "E", "Em", "E7", "F", "Fm", "G", "G7", "A", "Am", "A7", "Bm", "Bm7", "Em7"];
 
@@ -28,7 +35,7 @@ function App() {
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [sort, setSort] = useState("recent");
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("guitar-score.theme") as Theme) || "light");
+  const [theme, setTheme] = useState<Theme>(() => { const stored = localStorage.getItem("guitar-score.theme"); return stored && stored in THEMES ? stored as Theme : "light"; });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(() => window.innerWidth > 760);
   const [viewState, setViewState] = useState<SongViewState>({ transpose: 0, capo: 0, zoom: 1, chordScale: 1, diagramScale: 1, displayMode: "name", diagramLayout: "none", instrument: "guitar", columns: 1, autoScrollSpeed: 16, scrollTop: 0 });
@@ -62,6 +69,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("guitar-score.theme", theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEMES[theme].color);
   }, [theme]);
 
   useEffect(() => {
@@ -199,7 +207,7 @@ function App() {
       <header className="topbar">
         <div className="brand"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="開啟曲庫">☰</button><img className="brand-mark" src="/brand-mark.svg" alt="匠" /><div><strong>譜匠</strong><small>TabForge</small></div></div>
         <nav className="workspace-tabs" aria-label="工作區"><button className={workspace === "library" ? "active" : ""} onClick={() => setWorkspace("library")}><span className="nav-symbol" aria-hidden="true">▤</span>曲庫</button><button className={workspace === "viewer" ? "active" : ""} onClick={() => setWorkspace("viewer")}><span className="nav-symbol" aria-hidden="true">♫</span>彈奏</button><button className={workspace === "editor" ? "active" : ""} onClick={() => setWorkspace("editor")}><span className="nav-symbol" aria-hidden="true">✎</span>製譜</button></nav>
-        <div className="top-actions"><span className={`save-state ${saveState}`}>{saveState === "saved" ? "已儲存" : saveState === "saving" ? "儲存中…" : "尚未儲存"}</span><button className="icon-button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label="切換深色模式">{theme === "light" ? "☾" : "☀"}</button></div>
+        <div className="top-actions"><span className={`save-state ${saveState}`}>{saveState === "saved" ? "已儲存" : saveState === "saving" ? "儲存中…" : "尚未儲存"}</span><button className="icon-button theme-toggle" onClick={() => setTheme(THEMES[theme].next)} aria-label={`目前為${THEMES[theme].label}，點擊切換為${THEMES[THEMES[theme].next].label}`} title={`目前：${THEMES[theme].label}（點擊切換為${THEMES[THEMES[theme].next].label}）`}>{THEMES[theme].icon}</button></div>
       </header>
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="關閉通知">×</button></div>}
       <div className="workspace">

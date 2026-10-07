@@ -39,7 +39,7 @@ button, input, select { font: inherit; color: inherit; }
 button { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 13px; cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button:focus-visible, input:focus-visible, select:focus-visible, [contenteditable]:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 2px; }
-button.primary { color: #fff; border-color: var(--accent); background: var(--accent); font-weight: 700; }
+button.primary { color: var(--on-accent, #fff); border-color: var(--accent); background: var(--accent); font-weight: 700; }
 button.primary:hover { background: var(--accent-strong); }
 input, select { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 9px 10px; }
 
@@ -105,7 +105,7 @@ input, select { border: 1px solid var(--line); background: var(--surface); borde
 .tool-group { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; border-right: 1px solid var(--line); padding-right: 9px; }
 .tool-group button, .viewer-tools > button, .tool-group select { font-size: 10px; padding: 6px 8px; }
 .diagram-scale-control output { min-width: 34px; color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
-.active-button { color: #fff !important; background: var(--accent) !important; }
+.active-button { color: var(--on-accent, #fff) !important; background: var(--accent) !important; }
 .score-container { max-width: 940px; min-height: 600px; margin: 34px auto 100px; background: var(--surface); box-shadow: var(--shadow); border-radius: 4px; padding: clamp(28px, 6vw, 78px); }
 .score-sheet { --score-zoom: 1; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; font-size: calc(15px * var(--score-zoom)); line-height: 2.5; }
 .score-sheet.columns-2 { column-count: 2; column-gap: 60px; }
@@ -127,7 +127,7 @@ input, select { border: 1px solid var(--line); background: var(--surface); borde
 .diagram-title { fill: currentColor; font-size: 11px; font-weight: 700; }
 .base-fret, .string-state { fill: var(--muted); font-size: 8px; }
 .finger-dot { fill: var(--accent); }
-.finger-number { fill: #fff; font-size: 8px; }
+.finger-number { fill: var(--on-accent, #fff); font-size: 8px; }
 .open-string { fill: none; stroke: currentColor; stroke-width: 1; }
 
 .editor-topline { height: 74px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -415,3 +415,44 @@ select, .tool-group select, .filters select { appearance: none; -webkit-appearan
 .dialog-choices { display: grid; gap: 8px; }
 .dialog-choices button { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 14px; border-radius: 10px; text-align: left; }
 .dialog-choices small { font-size: 11px; opacity: .75; }
+
+/* 深色模式：加深底色、提高文字與框線對比；選中狀態改用深色字。 */
+:root { --on-accent: #fff; }
+:root[data-theme="dark"] { --bg: #0e0c0a; --panel: #15120f; --surface: #1c1814; --text: #fdf8ef; --muted: #d9ccb8; --line: #6b5a47; --accent: #e8b77f; --accent-strong: #f7d3a3; --accent-soft: #3d2c1b; --sage: #c3cfae; --on-accent: #1a120a; --shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23d9ccb8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] .diagnostics { color: #f6dc9a; background: #33280f; border: 1px solid #6b5520; }
+:root[data-theme="dark"] .chord-diagram line { opacity: .85; }
+
+/* 電子紙（E-ink）：純白底、黑框線、無陰影與動畫，避免殘影與灰階糊掉。 */
+:root[data-theme="eink"] { --bg: #fff; --panel: #fff; --surface: #fff; --text: #000; --muted: #222; --line: #000; --accent: #000; --accent-strong: #000; --accent-soft: #e6e6e6; --sage: #000; --on-accent: #fff; --shadow: none; color-scheme: light;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="eink"] *, :root[data-theme="eink"] *::before, :root[data-theme="eink"] *::after { transition: none !important; animation: none !important; box-shadow: none !important; text-shadow: none !important; backdrop-filter: none !important; }
+:root[data-theme="eink"] body { -webkit-font-smoothing: auto; }
+:root[data-theme="eink"] button, :root[data-theme="eink"] input, :root[data-theme="eink"] select { border: 1.5px solid #000; }
+:root[data-theme="eink"] .segmented-choice button, :root[data-theme="eink"] .inline-chord, :root[data-theme="eink"] .workspace-tabs button, :root[data-theme="eink"] .mobile-nav button, :root[data-theme="eink"] .song-row { border-color: transparent; }
+:root[data-theme="eink"] .segmented-choice { border: 1.5px solid #000; }
+:root[data-theme="eink"] .workspace-tabs button.active, :root[data-theme="eink"] .mobile-nav button.active { border-color: #000; background: #fff; text-decoration: underline; text-underline-offset: 4px; }
+:root[data-theme="eink"] .song-row.selected { background: #fff; box-shadow: inset 4px 0 #000 !important; outline: 1.5px solid #000; }
+:root[data-theme="eink"] .song-card, :root[data-theme="eink"] .score-container, :root[data-theme="eink"] .overview-heading, :root[data-theme="eink"] .overview-section, :root[data-theme="eink"] .tool-menu-panel, :root[data-theme="eink"] .chord-collection, :root[data-theme="eink"] .confirm-dialog { border: 1.5px solid #000; }
+:root[data-theme="eink"] .song-card:hover { transform: none; }
+:root[data-theme="eink"] .card-key, :root[data-theme="eink"] .capo-hint { background: #fff; border: 1.5px solid #000; }
+:root[data-theme="eink"] .inline-chord, :root[data-theme="eink"] .section-heading, :root[data-theme="eink"] .eyebrow { color: #000; }
+:root[data-theme="eink"] .inline-chord > span { font-weight: 800; }
+:root[data-theme="eink"] .score-note { color: #000; background: #fff; border-left: 4px solid #000; }
+:root[data-theme="eink"] .chord-diagram line { opacity: 1; }
+:root[data-theme="eink"] .diagnostics { color: #000; background: #fff; border: 1.5px solid #000; }
+:root[data-theme="eink"] .favorite { color: #000; }
+:root[data-theme="eink"] .drawer-backdrop, :root[data-theme="eink"] .dialog-backdrop { background: rgba(255, 255, 255, .6); }
+:root[data-theme="eink"] .tool-menu-backdrop { background: transparent; }
+:root[data-theme="eink"] .search { border: 1.5px solid #000; }
+:root[data-theme="eink"] .search input { border: 0; }
+:root[data-theme="eink"] .chord-drawer { border-left: 2px solid #000; }
+:root[data-theme="eink"] button:disabled { opacity: 1; color: #999; border-style: dashed; }
+.theme-toggle { font-weight: 700; }
+:root[data-theme="eink"] .brand-mark { filter: grayscale(1) contrast(1.4); }
+/* 電子紙：分段按鈕的框線由整組負責，整組停用時改成虛線框；停用中的已選項不再是黑底。 */
+:root[data-theme="eink"] .segmented-choice:not(:has(button:enabled)) { border-style: dashed; }
+:root[data-theme="eink"] .segmented-choice button:disabled { border-color: transparent; }
+:root[data-theme="eink"] .segmented-choice:not(:has(button:enabled)) button + button { border-left: 1.5px dashed #999; }
+:root[data-theme="eink"] .segmented-choice:has(button:enabled) button:disabled { outline: 1.5px dashed #000; outline-offset: -4px; }
+:root[data-theme="eink"] .active-button:disabled { color: #000 !important; background: #fff !important; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
