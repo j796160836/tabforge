@@ -1,0 +1,35 @@
+import type { ChordVoicing } from "../domain/types";
+
+interface Props { voicing: ChordVoicing; compact?: boolean; scale?: number; }
+
+export function ChordDiagram({ voicing, compact = false, scale = 1 }: Props) {
+  const safeScale = Math.min(1.6, Math.max(.7, scale));
+  const viewWidth = compact ? 78 : 126;
+  const viewHeight = compact ? 92 : 148;
+  const width = viewWidth * safeScale;
+  const height = viewHeight * safeScale;
+  const left = compact ? 14 : 24;
+  const top = compact ? 22 : 34;
+  const stringGap = compact ? 10 : 16;
+  const fretGap = compact ? 11 : 18;
+  const dotRadius = compact ? 3.8 : 5.5;
+  return (
+    <svg className="chord-diagram" width={width} height={height} viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="img" aria-label={`${voicing.chord} 和弦按法`}>
+      <text x={viewWidth / 2} y={compact ? 12 : 17} textAnchor="middle" className="diagram-title">{voicing.chord}</text>
+      {voicing.baseFret > 1 && <text x="2" y={top + fretGap} className="base-fret">{voicing.baseFret}fr</text>}
+      {[0, 1, 2, 3, 4, 5].map((string) => (
+        <line key={`s${string}`} x1={left + string * stringGap} x2={left + string * stringGap} y1={top} y2={top + fretGap * 5} />
+      ))}
+      {[0, 1, 2, 3, 4, 5].map((fret) => (
+        <line key={`f${fret}`} x1={left} x2={left + stringGap * 5} y1={top + fret * fretGap} y2={top + fret * fretGap} className={fret === 0 && voicing.baseFret === 1 ? "nut" : ""} />
+      ))}
+      {voicing.frets.map((fret, string) => {
+        const x = left + string * stringGap;
+        if (fret === -1) return <text key={string} x={x} y={top - 5} textAnchor="middle" className="string-state">×</text>;
+        if (fret === 0) return <circle key={string} cx={x} cy={top - 8} r={dotRadius - 1.5} className="open-string" />;
+        const displayFret = voicing.baseFret > 1 ? fret : fret;
+        return <g key={string}><circle cx={x} cy={top + (displayFret - .5) * fretGap} r={dotRadius} className="finger-dot" />{!compact && voicing.fingers[string] > 0 && <text x={x} y={top + (displayFret - .5) * fretGap + 3} textAnchor="middle" className="finger-number">{voicing.fingers[string]}</text>}</g>;
+      })}
+    </svg>
+  );
+}

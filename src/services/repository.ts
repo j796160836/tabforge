@@ -1,0 +1,108 @@
+import { isTauri } from "@tauri-apps/api/core";
+import type { SongRecord, SongViewState } from "../domain/types";
+
+const DEFAULT_STATE: SongViewState = {
+  transpose: 0,
+  capo: 0,
+  zoom: 1,
+  diagramScale: 1,
+  displayMode: "name",
+  columns: 1,
+  autoScrollSpeed: 0,
+  scrollTop: 0,
+};
+
+export interface PreferencesRepository {
+  getSongState(songId: string): Promise<SongViewState>;
+  saveSongState(songId: string, state: SongViewState): Promise<void>;
+  recentChords(songId: string): Promise<string[]>;
+  recordChord(songId: string, chord: string): Promise<void>;
+  saveDraft(songId: string, source: string, error?: string): Promise<void>;
+  clearDraft(songId: string): Promise<void>;
+}
+
+class LocalPreferencesRepository implements PreferencesRepository {
+  async getSongState(songId: string) {
+    const stored = localStorage.getItem(`guitar-score.view.${songId}`);
+    return stored ? normalizeSongViewState(JSON.parse(stored)) : { ...DEFAULT_STATE };
+  }
+  async saveSongState(songId: string, state: SongViewState) {
+    localStorage.setItem(`guitar-score.view.${songId}`, JSON.stringify(state));
+  }
+  async recentChords(songId: string) {
+    return JSON.parse(localStorage.getItem(`guitar-score.chords.${songId}`) ?? "[]") as string[];
+  }
+  async recordChord(songId: string, chord: string) {
+    const recent = await this.recentChords(songId);
+    localStorage.setItem(`guitar-score.chords.${songId}`, JSON.stringify([chord, ...recent.filter((item: string) => item !== chord)].slice(0, 10)));
+  }
+  async saveDraft(songId: string, source: string, error = "") {
+    localStorage.setItem(`guitar-score.draft.${songId}`, JSON.stringify({ source, error, updatedAt: Date.now() }));
+  }
+  async clearDraft(songId: string) { localStorage.removeItem(`guitar-score.draft.${songId}`); }
+}
+
+class SqlPreferencesRepository implements PreferencesRepository {
+  private dbPromise = import("@tauri-apps/plugin-sql").then(({ default: Database }) => Database.load("sqlite:guitar-score.db"));
+  async getSongState(songId: string) {
+    const db = await this.dbPromise;
+    const rows = await db.select<Array<{ state_json: string }>>("SELECT state_json FROM song_state WHERE song_id = $1", [songId]);
+    return rows[0] ? normalizeSongViewState(JSON.parse(rows[0].state_json)) : { ...DEFAULT_STATE };
+  }
+  async saveSongState(songId: string, state: SongViewState) {
+    const db = await this.dbPromise;
+    await db.execute("INSERT INTO song_state(song_id,state_json,updated_at) VALUES($1,$2,$3) ON CONFLICT(song_id) DO UPDATE SET state_json=$2,updated_at=$3", [songId, JSON.stringify(state), Date.now()]);
+  }
+  async recentChords(songId: string) {
+    const db = await this.dbPromise;
+    const rows = await db.select<Array<{ chord: string }>>("SELECT chord FROM chord_usage WHERE song_id IN ($1,'*') ORDER BY last_used_at DESC LIMIT 10", [songId]);
+    return [...new Set(rows.map((row) => row.chord))];
+  }
+  async recordChord(songId: string, chord: string) {
+    const db = await this.dbPromise;
+    await db.execute("INSERT INTO chord_usage(song_id,chord,use_count,last_used_at) VALUES($1,$2,1,$3) ON CONFLICT(song_id,chord) DO UPDATE SET use_count=use_count+1,last_used_at=$3", [songId, chord, Date.now()]);
+  }
+  async saveDraft(songId: string, source: string, error = "") {
+    const db = await this.dbPromise;
+    await db.execute("INSERT INTO draft_recovery(song_id,source,error,updated_at) VALUES($1,$2,$3,$4) ON CONFLICT(song_id) DO UPDATE SET source=$2,error=$3,updated_at=$4", [songId, source, error, Date.now()]);
+  }
+  async clearDraft(songId: string) {
+    const db = await this.dbPromise;
+    await db.execute("DELETE FROM draft_recovery WHERE song_id=$1", [songId]);
+  }
+}
+
+type StoredSongViewState = Omit<Partial<SongViewState>, "displayMode"> & { displayMode?: string };
+
+export function normalizeSongViewState(stored: StoredSongViewState): SongViewState {
+  const displayMode = stored.displayMode === "both"
+    ? "diagram"
+    : (["name", "diagram", "degree"].includes(stored.displayMode ?? "") ? stored.displayMode : "name");
+  return {
+    ...DEFAULT_STATE,
+    ...stored,
+    displayMode: displayMode as SongViewState["displayMode"],
+    diagramScale: Math.min(1.6, Math.max(.7, Number(stored.diagramScale) || 1)),
+  };
+}
+
+export const preferencesRepository: PreferencesRepository = isTauri() ? new SqlPreferencesRepository() : new LocalPreferencesRepository();
+
+export async function indexSongs(records: SongRecord[]) {
+  if (!isTauri() || !records.length) return;
+  const { default: Database } = await import("@tauri-apps/plugin-sql");
+  const db = await Database.load("sqlite:guitar-score.db");
+  for (const record of records) {
+    const meta = record.document.metadata;
+    const chords = [...record.document.source.matchAll(/\[([^\]]+)]/g)].map((match) => match[1]).join(" ");
+    const lyrics = record.document.source.replace(/^\{[^}]+}$/gm, "").replace(/\[[^\]]+]/g, "");
+    await db.execute(
+      `INSERT INTO songs(id,file_uri,content_hash,modified_at,title,subtitle,artist,composer,key_name,original_key,capo,tempo,time_signature,tags_json,source_cache,favorite,archived,last_opened_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       ON CONFLICT(id) DO UPDATE SET file_uri=$2,content_hash=$3,modified_at=$4,title=$5,subtitle=$6,artist=$7,composer=$8,key_name=$9,original_key=$10,capo=$11,tempo=$12,time_signature=$13,tags_json=$14,source_cache=$15,favorite=$16,archived=$17,last_opened_at=$18`,
+      [record.id, record.fileRef.uri, record.contentHash ?? "", record.modifiedAt, meta.title, meta.subtitle, meta.artist, meta.composer, meta.key, meta.originalKey, meta.capo, meta.tempo, meta.timeSignature, JSON.stringify(meta.tags), record.document.source, record.favorite ? 1 : 0, record.archived ? 1 : 0, record.lastOpenedAt],
+    );
+    await db.execute("DELETE FROM song_search_fts WHERE song_id=$1", [record.id]);
+    await db.execute("INSERT INTO song_search_fts(song_id,title,artist,composer,tags,lyrics,chords) VALUES($1,$2,$3,$4,$5,$6,$7)", [record.id, meta.title, meta.artist, meta.composer, meta.tags.join(" "), lyrics, chords]);
+  }
+}
