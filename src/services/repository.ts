@@ -118,8 +118,8 @@ export function normalizeSongViewState(stored: StoredSongViewState): SongViewSta
     instrument: stored.instrument === "ukulele" ? "ukulele" : "guitar",
     transpose: Math.round(Number(stored.transpose) || 0),
     capo: clampCapo(Number(stored.capo)),
-    zoom: Math.min(1.6, Math.max(.75, Number(stored.zoom) || 1)),
-    chordScale: Math.min(1.6, Math.max(.7, Number(stored.chordScale ?? stored.zoom) || 1)),
+    zoom: Math.min(3, Math.max(.75, Number(stored.zoom) || 1)),
+    chordScale: Math.min(3, Math.max(.7, Number(stored.chordScale ?? stored.zoom) || 1)),
     diagramScale: Math.min(1.6, Math.max(.7, Number(stored.diagramScale) || 1)),
   };
 }

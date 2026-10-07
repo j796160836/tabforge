@@ -14,7 +14,8 @@ describe("normalizeSongViewState", () => {
     expect(normalizeSongViewState({ zoom: 1.3 }).chordScale).toBe(1.3);
     const state = normalizeSongViewState({ zoom: 1.5, chordScale: .8, diagramScale: 1.2 });
     expect([state.zoom, state.chordScale, state.diagramScale]).toEqual([1.5, .8, 1.2]);
-    expect(normalizeSongViewState({ chordScale: 4 }).chordScale).toBe(1.6);
+    expect(normalizeSongViewState({ chordScale: 4 }).chordScale).toBe(3);
+    expect(normalizeSongViewState({ zoom: 4, chordScale: 1 }).zoom).toBe(3);
     expect(normalizeSongViewState({ chordScale: .2 }).chordScale).toBe(.7);
   });
 

@@ -153,9 +153,9 @@ function App() {
     scale: (factor) => {
       const base = pinchBase.current;
       if (!base) return;
-      const zoom = clampScale(base.zoom * factor, .75, 1.6);
+      const zoom = clampScale(base.zoom * factor, .75, 3);
       setPinchZoom(zoom);
-      setViewState((state) => ({ ...state, zoom, chordScale: clampScale(base.chordScale * factor, .7, 1.6, 1), diagramScale: clampScale(base.diagramScale * factor, .7, 1.6, 1) }));
+      setViewState((state) => ({ ...state, zoom, chordScale: clampScale(base.chordScale * factor, .7, 3, 1), diagramScale: clampScale(base.diagramScale * factor, .7, 1.6, 1) }));
     },
     end: () => { pinchBase.current = null; setPinchZoom(null); },
   }, workspace === "viewer");

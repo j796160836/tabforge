@@ -91,8 +91,8 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
         </section>
         <section>
           <h4>字級</h4>
-          <Stepper label="歌詞字級" value={`${Math.round(viewState.zoom * 100)}%`} onDown={() => set({ zoom: Math.max(.75, Number((viewState.zoom - .1).toFixed(2))) })} onUp={() => set({ zoom: Math.min(1.6, Number((viewState.zoom + .1).toFixed(2))) })} canDown={viewState.zoom > .75} canUp={viewState.zoom < 1.6} />
-          <Stepper label="和弦字級" value={`${Math.round(viewState.chordScale * 100)}%`} onDown={() => set({ chordScale: Math.max(.7, Number((viewState.chordScale - .1).toFixed(1))) })} onUp={() => set({ chordScale: Math.min(1.6, Number((viewState.chordScale + .1).toFixed(1))) })} canDown={!lyricsOnly && viewState.chordScale > .7} canUp={!lyricsOnly && viewState.chordScale < 1.6} />
+          <Stepper label="歌詞字級" value={`${Math.round(viewState.zoom * 100)}%`} onDown={() => set({ zoom: Math.max(.75, Number((viewState.zoom - .1).toFixed(2))) })} onUp={() => set({ zoom: Math.min(3, Number((viewState.zoom + .1).toFixed(2))) })} canDown={viewState.zoom > .75} canUp={viewState.zoom < 3} />
+          <Stepper label="和弦字級" value={`${Math.round(viewState.chordScale * 100)}%`} onDown={() => set({ chordScale: Math.max(.7, Number((viewState.chordScale - .1).toFixed(1))) })} onUp={() => set({ chordScale: Math.min(3, Number((viewState.chordScale + .1).toFixed(1))) })} canDown={!lyricsOnly && viewState.chordScale > .7} canUp={!lyricsOnly && viewState.chordScale < 3} />
           <Stepper label="和弦圖大小" value={`${Math.round(viewState.diagramScale * 100)}%`} onDown={() => set({ diagramScale: Math.max(.7, Number((viewState.diagramScale - .1).toFixed(1))) })} onUp={() => set({ diagramScale: Math.min(1.6, Number((viewState.diagramScale + .1).toFixed(1))) })} canDown={showDiagrams && viewState.diagramScale > .7} canUp={showDiagrams && viewState.diagramScale < 1.6} />
         </section>
       </ToolMenu>
