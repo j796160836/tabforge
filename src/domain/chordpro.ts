@@ -1,3 +1,4 @@
+import { capoLabel, clampCapo, equivalentCapo } from "./capo";
 import type {
   Accidental,
   ChordSymbol,
@@ -83,6 +84,10 @@ export function parseChordPro(source: string, revision = 0): SongDocument {
   const metadata = emptyMetadata();
   const blocks: SongBlock[] = [];
   const errors: SongDocument["errors"] = [];
+  // Tuning down is stored in {x-tune-down}, which wins over {capo}; {capo} carries the equivalent
+  // fret (12 - n) so other ChordPro apps still derive the same chord shapes and key.
+  let capo = 0;
+  let tuneDown = 0;
   const lines = source.split("\r\n").join("\n").split("\n");
 
   lines.forEach((raw, index) => {
@@ -110,7 +115,8 @@ export function parseChordPro(source: string, revision = 0): SongDocument {
       const field = META_NAMES[name];
       if (field === "tags") metadata.tags = value.split(",").map((tag) => tag.trim()).filter(Boolean);
       else if (field === "tempo") metadata.tempo = Number.isFinite(Number(value)) ? Number(value) : null;
-      else if (field === "capo") metadata.capo = Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+      else if (field === "capo") capo = clampCapo(Number(value));
+      else if (name === "x-tune-down") tuneDown = Math.min(2, Math.max(0, Math.round(Number(value)) || 0));
       else if (field) (metadata[field] as string) = value;
       return;
     }
@@ -126,6 +132,15 @@ export function parseChordPro(source: string, revision = 0): SongDocument {
     blocks.push({ type: "line", raw, tokens });
   });
 
+  metadata.capo = tuneDown ? -tuneDown : capo;
+  const conflict = findCapoConflict(blocks);
+  if (conflict) {
+    errors.push({
+      line: conflict.line,
+      severity: "warning",
+      message: `{capo: ${conflict.capo}} 與 {x-tune-down: ${conflict.tuneDown}} 不一致，譜匠以${capoLabel(-conflict.tuneDown)}為準（應為 {capo: ${equivalentCapo(-conflict.tuneDown)}}）`,
+    });
+  }
   return { metadata, blocks, source, revision, errors };
 }
 
@@ -138,19 +153,59 @@ export function serializeDocument(document: SongDocument): string {
   }).join("\n");
 }
 
+export interface CapoConflict {
+  capo: number;
+  tuneDown: number;
+  /** 1-based line of the {capo} directive. */
+  line: number;
+}
+
+/** {x-tune-down} whose {capo} no longer matches it, e.g. another ChordPro app changed only the capo. */
+export function capoConflict(document: SongDocument): CapoConflict | null {
+  return findCapoConflict(document.blocks);
+}
+
+function findCapoConflict(blocks: SongBlock[]): CapoConflict | null {
+  let capo: number | null = null;
+  let tuneDown = 0;
+  let line = 0;
+  blocks.forEach((block, index) => {
+    if (block.type !== "directive") return;
+    if (block.name === "capo") { capo = clampCapo(Number(block.value)); line = index + 1; }
+    if (block.name === "x-tune-down") tuneDown = Math.min(2, Math.max(0, Math.round(Number(block.value)) || 0));
+  });
+  if (!tuneDown || capo === null || capo === equivalentCapo(-tuneDown)) return null;
+  return { capo, tuneDown, line };
+}
+
+/** Settles a capo conflict by keeping the tune-down (rewriting {capo}) or keeping {capo} (dropping {x-tune-down}). */
+export function resolveCapoConflict(source: string, keep: "tune-down" | "capo"): string {
+  const conflict = capoConflict(parseChordPro(source));
+  if (!conflict) return source;
+  return keep === "tune-down"
+    ? source.replace(/^\{capo:\s*[^}]*}$/im, `{capo: ${equivalentCapo(-conflict.tuneDown)}}`)
+    : source.replace(/^\{x-tune-down:\s*[^}]*}\n?/im, "");
+}
+
 export function updateMetadata(source: string, metadata: SongMetadata): string {
+  // Leave the capo lines alone unless the capo itself changed, so an unresolved conflict is never rewritten silently.
+  const capoChanged = parseChordPro(source).metadata.capo !== metadata.capo;
   const values: [string, string][] = [
     ["title", metadata.title], ["subtitle", metadata.subtitle], ["artist", metadata.artist],
     ["composer", metadata.composer], ["lyricist", metadata.lyricist], ["arranger", metadata.arranger],
     ["key", metadata.key], ["original_key", metadata.originalKey], ["x-male-key", metadata.maleKey], ["x-female-key", metadata.femaleKey],
     ["time", metadata.timeSignature],
-    ["tempo", metadata.tempo?.toString() ?? ""], ["capo", metadata.capo.toString()],
+    ["tempo", metadata.tempo?.toString() ?? ""], ["capo", equivalentCapo(metadata.capo).toString()],
+    ["x-tune-down", metadata.capo < 0 ? String(-metadata.capo) : ""],
     ["x-tags", metadata.tags.join(",")], ["x-app-id", metadata.appId],
   ];
   let next = source;
   for (const [name, value] of values) {
+    if (!capoChanged && (name === "capo" || name === "x-tune-down")) continue;
     const pattern = new RegExp(`^\\{${name}:\\s*[^}]*}$`, "im");
-    if (pattern.test(next)) next = next.replace(pattern, `{${name}: ${value}}`);
+    // Drop {x-tune-down} entirely when not tuned down rather than leaving an empty directive.
+    if (!value && name === "x-tune-down") next = next.replace(new RegExp(`^\\{${name}:\\s*[^}]*}\\n?`, "im"), "");
+    else if (pattern.test(next)) next = next.replace(pattern, `{${name}: ${value}}`);
     else if (value) next = `{${name}: ${value}}\n${next}`;
   }
   return next;

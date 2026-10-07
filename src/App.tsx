@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createSongSource, parseChordPro, updateMetadata as applyMetadata } from "./domain/chordpro";
+import { capoConflict, createSongSource, parseChordPro, resolveCapoConflict, updateMetadata as applyMetadata, type CapoConflict } from "./domain/chordpro";
+import { MAX_CAPO, MIN_CAPO, capoLabel } from "./domain/capo";
 import { ALL_KEYS, keyAt } from "./domain/transpose";
 import { BUILTIN_VOICINGS, findVoicing } from "./domain/chords";
-import type { SongMetadata, SongRecord, SongViewState } from "./domain/types";
+import type { Instrument, SongMetadata, SongRecord, SongViewState } from "./domain/types";
 import { SAMPLE_SONGS } from "./data/sample";
 import { isMobileRuntime, libraryStorage } from "./services/storage";
 import { indexSongs, preferencesRepository } from "./services/repository";
@@ -30,7 +31,7 @@ function App() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("guitar-score.theme") as Theme) || "light");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(() => window.innerWidth > 760);
-  const [viewState, setViewState] = useState<SongViewState>({ transpose: 0, capo: 0, zoom: 1, chordScale: 1, diagramScale: 1, displayMode: "name", diagramLayout: "none", columns: 1, autoScrollSpeed: 16, scrollTop: 0 });
+  const [viewState, setViewState] = useState<SongViewState>({ transpose: 0, capo: 0, zoom: 1, chordScale: 1, diagramScale: 1, displayMode: "name", diagramLayout: "none", instrument: "guitar", columns: 1, autoScrollSpeed: 16, scrollTop: 0 });
   const [recentChords, setRecentChords] = useState<string[]>([]);
   const [activeChord, setActiveChord] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
@@ -41,6 +42,9 @@ function App() {
   const saveTimer = useRef<number | null>(null);
   // Id of the song whose saved view state is in `viewState`; guards against saving one song's state under another.
   const loadedStateId = useRef<string | null>(null);
+  const [capoPrompt, setCapoPrompt] = useState<{ source: string; conflict: CapoConflict } | null>(null);
+  // Capo conflicts the user chose to keep, as "songId:capo:tuneDown", so they are asked only once.
+  const keptConflicts = useRef(new Set<string>());
   const [lastPlayed, setLastPlayed] = useState<Pick<SongViewState, "transpose" | "capo"> | null>(null);
   const [lastKeys, setLastKeys] = useState<Record<string, string>>({});
 
@@ -115,6 +119,12 @@ function App() {
     saveTimer.current = window.setTimeout(async () => {
       try {
         await preferencesRepository.saveDraft(selected.id, source);
+        const conflict = capoConflict(nextDocument);
+        if (conflict && !keptConflicts.current.has(`${selected.id}:${conflict.capo}:${conflict.tuneDown}`)) {
+          setSaveState("error");
+          setCapoPrompt({ source, conflict });
+          return;
+        }
         if (selected.fileRef.scheme !== "memory" || !window.__TAURI_INTERNALS__) {
           const hash = await libraryStorage.writeSongAtomic(selected.fileRef, source, selected.contentHash);
           setSongs((current) => current.map((song) => song.id === selected.id ? { ...song, contentHash: hash } : song));
@@ -198,7 +208,7 @@ function App() {
           <label className="search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋歌曲、歌手或歌詞" /></label>
           <div className="library-actions"><button className="primary" onClick={() => void createSong()}>＋ 新增曲譜</button><button onClick={() => void importSongs()}>匯入</button></div>
           <div className="filters"><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="排序"><option value="recent">最近開啟</option><option value="modified">最近修改</option><option value="title">標題</option></select><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="標籤篩選"><option value="">全部標籤</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}</select></div>
-          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}</strong><small>{song.document.metadata.artist || "未設定演唱者"}</small><span>{song.document.metadata.key} 調 · Capo {song.document.metadata.capo || "—"}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
+          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}</strong><small>{song.document.metadata.artist || "未設定演唱者"}</small><span>{song.document.metadata.key} 調 · {capoLabel(song.document.metadata.capo)}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
           {nativeMobile
             ? <div className="mobile-library-note"><strong>裝置內曲庫</strong><span>曲譜會離線保存於 App，透過「匯入／匯出」與其他裝置交換。</span></div>
             : <button className="choose-folder" onClick={() => void chooseLibrary()}>⌘ 設定曲譜資料夾</button>}
@@ -207,7 +217,7 @@ function App() {
           {workspace === "library" ? <LibraryOverview songs={visibleSongs} lastKeys={lastKeys} onSelect={selectSong} onCreate={() => void createSong()} /> : workspace === "viewer" ? <>
             <SongHeader song={selected} onEdit={() => setWorkspace("editor")} onExport={() => void libraryStorage.exportSong(selected)} />
             <ViewerToolbar metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
-            <div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
+            <div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} instrument={viewState.instrument} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
           </> : <>
             <div className="editor-topline"><div><button className="back-button" onClick={() => setWorkspace("viewer")}>← 完成</button><h1>{selected.document.metadata.title}</h1></div><div className="segmented"><button className={editorMode === "source" ? "active" : ""} onClick={() => setEditorMode("source")}>文字</button><button className={editorMode === "visual" ? "active" : ""} onClick={() => setEditorMode("visual")}>視覺</button></div><button className="details-toggle" onClick={() => setDetailsOpen((value) => !value)}>曲譜資料</button></div>
             <div className="chord-quickbar"><span>最近和弦</span>{(recentChords.length ? recentChords : COMMON_CHORDS.slice(0, 8)).map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}<details><summary>全部</summary><div className="chord-menu">{COMMON_CHORDS.map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}</div></details></div>
@@ -215,18 +225,38 @@ function App() {
           </>}
         </main>
       </div>
-      {activeChord && <ChordDrawer chord={activeChord} onClose={() => setActiveChord(null)} />}
+      {capoPrompt && <CapoConflictDialog conflict={capoPrompt.conflict} onChoose={(choice) => {
+        const { source, conflict } = capoPrompt;
+        setCapoPrompt(null);
+        if (choice === "keep") keptConflicts.current.add(`${selected.id}:${conflict.capo}:${conflict.tuneDown}`);
+        updateSource(choice === "keep" ? source : resolveCapoConflict(source, choice));
+      }} />}
+      {activeChord && <ChordDrawer chord={activeChord} instrument={workspace === "viewer" ? viewState.instrument : "guitar"} onClose={() => setActiveChord(null)} />}
       <nav className="mobile-nav"><button onClick={() => { setWorkspace("library"); setSidebarOpen(false); }} className={workspace === "library" ? "active" : ""}>⌂<span>曲庫</span></button><button onClick={() => setWorkspace("viewer")} className={workspace === "viewer" ? "active" : ""}>♫<span>閱讀</span></button><button onClick={() => setWorkspace("editor")} className={workspace === "editor" ? "active" : ""}>✎<span>編輯</span></button></nav>
     </div>
   );
 }
 
-function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || "未分類"}</div><h1>{meta.title}</h1><p>{meta.artist || "未設定演唱者"}{meta.composer && ` · 曲：${meta.composer}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>列印</button><button onClick={onExport}>匯出</button><button className="primary" onClick={onEdit}>編輯曲譜</button></div><div className="song-facts"><span><small>原調</small>{meta.originalKey || "—"}</span><span><small>男調建議</small>{meta.maleKey || "—"}</span><span><small>女調建議</small>{meta.femaleKey || "—"}</span><span><small>譜面調</small>{meta.key || "—"}</span><span><small>拍號</small>{meta.timeSignature || "—"}</span><span><small>速度</small>{meta.tempo || "—"}</span><span><small>建議 Capo</small>{meta.capo || "—"}</span></div></header>; }
+function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || "未分類"}</div><h1>{meta.title}</h1><p>{meta.artist || "未設定演唱者"}{meta.composer && ` · 曲：${meta.composer}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>列印</button><button onClick={onExport}>匯出</button><button className="primary" onClick={onEdit}>編輯曲譜</button></div><div className="song-facts"><span><small>原調</small>{meta.originalKey || "—"}</span><span><small>男調建議</small>{meta.maleKey || "—"}</span><span><small>女調建議</small>{meta.femaleKey || "—"}</span><span><small>譜面調</small>{meta.key || "—"}</span><span><small>拍號</small>{meta.timeSignature || "—"}</span><span><small>速度</small>{meta.tempo || "—"}</span><span><small>建議 Capo</small>{capoLabel(meta.capo)}</span></div></header>; }
 
 
-function MetadataPanel({ metadata, onChange, errors }: { metadata: SongMetadata; onChange: (patch: Partial<SongMetadata>) => void; errors: SongRecord["document"]["errors"] }) { const keyOptions = (empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</>; return <aside className="metadata-panel"><div className="pane-label">曲譜資料</div><label>曲名<input value={metadata.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>演唱者<input value={metadata.artist} onChange={(event) => onChange({ artist: event.target.value })} /></label><div className="field-row"><label>譜面調<select value={metadata.key} onChange={(event) => onChange({ key: event.target.value })}>{keyOptions()}</select></label><label>原調<select value={metadata.originalKey} onChange={(event) => onChange({ originalKey: event.target.value })}>{keyOptions()}</select></label></div><div className="field-row"><label>男調建議<select value={metadata.maleKey} onChange={(event) => onChange({ maleKey: event.target.value })}>{keyOptions("未設定")}</select></label><label>女調建議<select value={metadata.femaleKey} onChange={(event) => onChange({ femaleKey: event.target.value })}>{keyOptions("未設定")}</select></label></div><div className="field-row"><label>拍號<select value={metadata.timeSignature} onChange={(event) => onChange({ timeSignature: event.target.value })}><option>4/4</option><option>3/4</option><option>6/8</option><option>2/4</option></select></label><label>速度<input type="number" value={metadata.tempo ?? ""} onChange={(event) => onChange({ tempo: Number(event.target.value) || null })} /></label></div><label>建議 Capo<select value={metadata.capo} onChange={(event) => onChange({ capo: Number(event.target.value) })}>{Array.from({ length: 13 }, (_, index) => <option key={index} value={index}>{index || "不夾"}</option>)}</select></label><label>標籤<input value={metadata.tags.join(", ")} onChange={(event) => onChange({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} /></label>{errors.length > 0 && <div className="diagnostics"><strong>格式提醒</strong>{errors.map((error, index) => <p key={index}>第 {error.line} 行：{error.message}</p>)}</div>}</aside>; }
+function CapoConflictDialog({ conflict, onChoose }: { conflict: CapoConflict; onChoose: (choice: "tune-down" | "capo" | "keep") => void }) {
+  const tuneDown = capoLabel(-conflict.tuneDown);
+  return <div className="dialog-backdrop"><div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="capo-conflict-title">
+    <div className="eyebrow">存檔前確認</div>
+    <h2 id="capo-conflict-title">Capo 與降弦設定不一致</h2>
+    <p>第 {conflict.line} 行是 <code>{`{capo: ${conflict.capo}}`}</code>，但曲譜同時標記 <code>{`{x-tune-down: ${conflict.tuneDown}}`}</code>（{tuneDown}）。可能是在其他軟體只改了 Capo。要以哪個為準？</p>
+    <div className="dialog-choices">
+      <button className="primary" onClick={() => onChoose("tune-down")}><strong>以{tuneDown}為準</strong><small>Capo 改為 {12 - conflict.tuneDown}</small></button>
+      <button onClick={() => onChoose("capo")}><strong>以 Capo {conflict.capo} 為準</strong><small>移除降弦註記</small></button>
+      <button onClick={() => onChoose("keep")}><strong>保留原樣存檔</strong><small>譜匠仍以{tuneDown}顯示</small></button>
+    </div>
+  </div></div>;
+}
 
-function ChordDrawer({ chord, onClose }: { chord: string; onClose: () => void }) { const voicing = findVoicing(chord); return <div className="drawer-backdrop" onClick={onClose}><aside className="chord-drawer" onClick={(event) => event.stopPropagation()}><button className="drawer-close" onClick={onClose}>×</button><div className="eyebrow">和弦按法</div><h2>{chord}</h2>{voicing ? <><ChordDiagram voicing={voicing} /><p>{voicing.name}</p><div className="string-list">{[...voicing.tuning].reverse().map((note, index) => <span key={index}>{note}<strong>{[...voicing.frets].reverse()[index] < 0 ? "×" : [...voicing.frets].reverse()[index]}</strong></span>)}</div></> : <div className="no-voicing"><span>⌁</span><p>尚未收錄這個按法</p><button>建立自訂按法</button></div>}<h3>其他常用和弦</h3><div className="diagram-grid">{BUILTIN_VOICINGS.slice(0, 4).map((item) => <ChordDiagram compact key={item.id} voicing={item} />)}</div></aside></div>; }
+function MetadataPanel({ metadata, onChange, errors }: { metadata: SongMetadata; onChange: (patch: Partial<SongMetadata>) => void; errors: SongRecord["document"]["errors"] }) { const keyOptions = (empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</>; return <aside className="metadata-panel"><div className="pane-label">曲譜資料</div><label>曲名<input value={metadata.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>演唱者<input value={metadata.artist} onChange={(event) => onChange({ artist: event.target.value })} /></label><div className="field-row"><label>譜面調<select value={metadata.key} onChange={(event) => onChange({ key: event.target.value })}>{keyOptions()}</select></label><label>原調<select value={metadata.originalKey} onChange={(event) => onChange({ originalKey: event.target.value })}>{keyOptions()}</select></label></div><div className="field-row"><label>男調建議<select value={metadata.maleKey} onChange={(event) => onChange({ maleKey: event.target.value })}>{keyOptions("未設定")}</select></label><label>女調建議<select value={metadata.femaleKey} onChange={(event) => onChange({ femaleKey: event.target.value })}>{keyOptions("未設定")}</select></label></div><div className="field-row"><label>拍號<select value={metadata.timeSignature} onChange={(event) => onChange({ timeSignature: event.target.value })}><option>4/4</option><option>3/4</option><option>6/8</option><option>2/4</option></select></label><label>速度<input type="number" value={metadata.tempo ?? ""} onChange={(event) => onChange({ tempo: Number(event.target.value) || null })} /></label></div><label>建議 Capo<select value={metadata.capo} onChange={(event) => onChange({ capo: Number(event.target.value) })}>{Array.from({ length: MAX_CAPO - MIN_CAPO + 1 }, (_, index) => MIN_CAPO + index).map((capo) => <option key={capo} value={capo}>{capoLabel(capo)}</option>)}</select></label><label>標籤<input value={metadata.tags.join(", ")} onChange={(event) => onChange({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} /></label>{errors.length > 0 && <div className="diagnostics"><strong>格式提醒</strong>{errors.map((error, index) => <p key={index}>第 {error.line} 行：{error.message}</p>)}</div>}</aside>; }
+
+function ChordDrawer({ chord, instrument, onClose }: { chord: string; instrument: Instrument; onClose: () => void }) { const voicing = findVoicing(chord, instrument); return <div className="drawer-backdrop" onClick={onClose}><aside className="chord-drawer" onClick={(event) => event.stopPropagation()}><button className="drawer-close" onClick={onClose}>×</button><div className="eyebrow">{instrument === "ukulele" ? "烏克麗麗" : "吉他"}和弦按法</div><h2>{chord}</h2>{voicing ? <><ChordDiagram voicing={voicing} /><p>{voicing.name}</p><div className="string-list">{[...voicing.tuning].reverse().map((note, index) => <span key={index}>{note}<strong>{[...voicing.frets].reverse()[index] < 0 ? "×" : [...voicing.frets].reverse()[index]}</strong></span>)}</div></> : <div className="no-voicing"><span>⌁</span><p>尚未收錄這個按法</p><button>建立自訂按法</button></div>}<h3>其他常用和弦</h3><div className="diagram-grid">{BUILTIN_VOICINGS.filter((item) => item.instrument === instrument).slice(0, 4).map((item) => <ChordDiagram compact key={item.id} voicing={item} />)}</div></aside></div>; }
 
 function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongRecord[]; lastKeys: Record<string, string>; onSelect: (id: string) => void; onCreate: () => void }) {
   return <div className="library-overview">

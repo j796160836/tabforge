@@ -69,8 +69,11 @@ export interface SongRecord {
   archived?: boolean;
 }
 
+export type Instrument = "guitar" | "ukulele";
+
 export interface ChordVoicing {
   id: string;
+  instrument: Instrument;
   chord: string;
   name: string;
   tuning: string[];
@@ -81,7 +84,8 @@ export interface ChordVoicing {
   builtin: boolean;
 }
 
-export type ChordDisplayMode = "name" | "degree";
+/** "lyrics" hides chords entirely. */
+export type ChordDisplayMode = "name" | "degree" | "lyrics";
 
 /** Where chord diagrams are drawn: under each chord name, or collected once beside or below the score. */
 export type DiagramLayout = "none" | "inline" | "right" | "bottom";
@@ -94,6 +98,7 @@ export interface SongViewState {
   diagramScale: number;
   displayMode: ChordDisplayMode;
   diagramLayout: DiagramLayout;
+  instrument: Instrument;
   columns: 1 | 2;
   autoScrollSpeed: number;
   scrollTop: number;

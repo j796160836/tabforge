@@ -58,6 +58,11 @@ describe("capo", () => {
     expect(render(1, 3)).toContain("<span>Em</span>");
   });
 
+  it("tuning down shifts shapes up", () => {
+    expect(render(0, -1)).toContain("<span>Bb</span>");
+    expect(render(-2, -2)).toContain("<span>A</span>");
+  });
+
   it("keeps degrees unchanged", () => {
     expect(render(0, 2, "degree")).toContain("<span>5</span>");
   });
@@ -85,5 +90,31 @@ describe("diagram layouts", () => {
 
   it("lists collected chords after capo", () => {
     expect(songChords(document, -2)).toEqual(["Bb", "F", "Gm"]);
+  });
+});
+
+describe("lyrics only and instruments", () => {
+  const document = parseChordPro("{key: C}\n[C]  [G]\n[C]一[G]二");
+  const render = (props: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(ScoreRenderer, { document, transpose: 0, displayMode: "name", zoom: 1, chordScale: 1, diagramScale: 1, columns: 1, ...props }));
+
+  it("hides chords, diagrams and chord-only lines", () => {
+    const html = render({ displayMode: "lyrics", diagramLayout: "right" });
+    expect(html).toContain("一二");
+    expect(html).not.toContain("inline-chord");
+    expect(html).not.toContain("chord-collection");
+    expect(html.match(/lyrics-only/g)).toHaveLength(1);
+  });
+
+  it("hides diagrams while showing degrees", () => {
+    const html = render({ displayMode: "degree", diagramLayout: "inline" });
+    expect(html).not.toContain("chord-diagram");
+    expect(render({ displayMode: "degree", diagramLayout: "right" })).not.toContain("chord-collection");
+  });
+
+  it("draws four-string diagrams for ukulele", () => {
+    const strings = (html: string) => html.match(/<svg[^]*?<\/svg>/)![0].match(/<line /g)!.length - 6;
+    expect(strings(render({ diagramLayout: "inline" }))).toBe(6);
+    expect(strings(render({ diagramLayout: "inline", instrument: "ukulele" }))).toBe(4);
   });
 });

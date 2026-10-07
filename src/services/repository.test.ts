@@ -27,6 +27,12 @@ describe("normalizeSongViewState", () => {
   it("seeds new songs from a fallback and clamps capo", () => {
     expect(normalizeSongViewState({ capo: 3 }).capo).toBe(3);
     expect(normalizeSongViewState({ capo: 20 }).capo).toBe(12);
-    expect(normalizeSongViewState({ capo: -1, transpose: 2 })).toMatchObject({ capo: 0, transpose: 2 });
+    expect(normalizeSongViewState({ capo: -1, transpose: 2 })).toMatchObject({ capo: -1, transpose: 2 });
+    expect(normalizeSongViewState({ capo: -5 }).capo).toBe(-2);
+  });
+
+  it("keeps lyrics mode and the instrument", () => {
+    expect(normalizeSongViewState({ displayMode: "lyrics", instrument: "ukulele" })).toMatchObject({ displayMode: "lyrics", instrument: "ukulele" });
+    expect(normalizeSongViewState({ instrument: "banjo" }).instrument).toBe("guitar");
   });
 });

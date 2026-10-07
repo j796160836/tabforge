@@ -1,6 +1,6 @@
 import { chordToDegree, keyAt, transposeChord } from "../domain/transpose";
 import { findVoicing } from "../domain/chords";
-import type { ChordDisplayMode, DiagramLayout, InlineToken, SongDocument } from "../domain/types";
+import type { ChordDisplayMode, DiagramLayout, InlineToken, Instrument, SongDocument } from "../domain/types";
 import { ChordDiagram } from "./ChordDiagram";
 
 interface Props {
@@ -10,6 +10,7 @@ interface Props {
   capo?: number;
   displayMode: ChordDisplayMode;
   diagramLayout?: DiagramLayout;
+  instrument?: Instrument;
   zoom: number;
   chordScale: number;
   diagramScale: number;
@@ -17,12 +18,14 @@ interface Props {
   onChordClick?: (chord: string) => void;
 }
 
-export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diagramLayout = "none", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
+export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diagramLayout = "none", instrument = "guitar", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
   const shift = transpose - capo;
   const key = keyAt(document.metadata.key || "C", shift);
-  const collected = diagramLayout === "right" || diagramLayout === "bottom";
+  const lyricsOnly = displayMode === "lyrics";
+  const layout = displayMode === "name" ? diagramLayout : "none";
+  const collected = layout === "right" || layout === "bottom";
   const sheet = (
-    <article className={`score-sheet columns-${columns}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
+    <article className={`score-sheet columns-${columns}${lyricsOnly ? " lyrics-mode" : ""}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
       {document.blocks.map((block, blockIndex) => {
         if (block.type === "directive") {
           if (block.name === "comment") return <p className="score-note" key={blockIndex}>{block.value}</p>;
@@ -32,18 +35,23 @@ export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diag
         if (block.type === "blank") return <div className="score-blank" key={blockIndex} aria-hidden="true" />;
         if (block.type === "section-start") return <h3 className="section-heading" key={blockIndex}>{block.label || sectionLabel(block.kind)}</h3>;
         if (block.type === "section-end") return null;
+        if (lyricsOnly) {
+          const lyric = block.tokens.map((token) => token.type === "text" ? token.value : "").join("");
+          // Chord-only lines (intros, interludes) have nothing left to show.
+          return lyric.trim() ? <p className="lyric-line lyrics-only" key={blockIndex}>{lyric}</p> : null;
+        }
         return (
           <div className="lyric-line" key={blockIndex}>
             {groupInlineTokens(block.tokens).map((segment, segmentIndex) => {
               if (!segment.chord) return <span className="chord-segment plain" key={segmentIndex}><span className="chord-spacer" aria-hidden="true" /><span className="chord-lyric">{segment.lyric || "\u00a0"}</span></span>;
               const chord = transposeChord(segment.chord, shift, key);
               const label = displayMode === "degree" ? chordToDegree(chord, key) : chord;
-              const voicing = findVoicing(chord);
+              const voicing = findVoicing(chord, instrument);
               return (
-                <span className={`chord-segment mode-${displayMode}${diagramLayout === "inline" ? " with-diagram" : ""}`} key={segmentIndex}>
+                <span className={`chord-segment mode-${displayMode}${layout === "inline" ? " with-diagram" : ""}`} key={segmentIndex}>
                   <button className="inline-chord" onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
                     <span>{label}</span>
-                    {diagramLayout === "inline" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
+                    {layout === "inline" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
                   </button>
                   <span className="chord-lyric">{segment.lyric || "\u00a0"}</span>
                 </span>
@@ -56,13 +64,13 @@ export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diag
   );
   if (!collected) return sheet;
   return (
-    <div className={`score-body diagrams-${diagramLayout}`}>
+    <div className={`score-body diagrams-${layout}`}>
       {sheet}
       <aside className="chord-collection" aria-label="本曲和弦">
         <h3>本曲和弦</h3>
         <div className="chord-collection-grid" style={{ "--diagram-scale": diagramScale } as React.CSSProperties}>
           {songChords(document, shift).map((chord) => {
-            const voicing = findVoicing(chord);
+            const voicing = findVoicing(chord, instrument);
             return (
               <button className="collected-chord" key={chord} onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
                 <span>{chord}</span>

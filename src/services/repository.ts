@@ -1,4 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { clampCapo } from "../domain/capo";
 import type { SongRecord, SongViewState } from "../domain/types";
 
 const DEFAULT_STATE: SongViewState = {
@@ -9,6 +10,7 @@ const DEFAULT_STATE: SongViewState = {
   diagramScale: 1,
   displayMode: "name",
   diagramLayout: "none",
+  instrument: "guitar",
   columns: 1,
   autoScrollSpeed: 0,
   scrollTop: 0,
@@ -75,12 +77,12 @@ class SqlPreferencesRepository implements PreferencesRepository {
   }
 }
 
-type StoredSongViewState = Omit<Partial<SongViewState>, "displayMode" | "diagramLayout"> & { displayMode?: string; diagramLayout?: string };
+type StoredSongViewState = Omit<Partial<SongViewState>, "displayMode" | "diagramLayout" | "instrument"> & { displayMode?: string; diagramLayout?: string; instrument?: string };
 
 export function normalizeSongViewState(stored: StoredSongViewState): SongViewState {
   // "diagram" and "both" were display modes before diagrams got their own layout setting.
   const legacyDiagram = stored.displayMode === "diagram" || stored.displayMode === "both";
-  const displayMode = stored.displayMode === "degree" ? "degree" : "name";
+  const displayMode = stored.displayMode === "degree" || stored.displayMode === "lyrics" ? stored.displayMode : "name";
   const diagramLayout = ["none", "inline", "right", "bottom"].includes(stored.diagramLayout ?? "")
     ? stored.diagramLayout as SongViewState["diagramLayout"]
     : legacyDiagram ? "inline" : "none";
@@ -89,8 +91,9 @@ export function normalizeSongViewState(stored: StoredSongViewState): SongViewSta
     ...stored,
     displayMode,
     diagramLayout,
+    instrument: stored.instrument === "ukulele" ? "ukulele" : "guitar",
     transpose: Math.round(Number(stored.transpose) || 0),
-    capo: Math.min(12, Math.max(0, Math.round(Number(stored.capo) || 0))),
+    capo: clampCapo(Number(stored.capo)),
     zoom: Math.min(1.6, Math.max(.75, Number(stored.zoom) || 1)),
     chordScale: Math.min(1.6, Math.max(.7, Number(stored.chordScale ?? stored.zoom) || 1)),
     diagramScale: Math.min(1.6, Math.max(.7, Number(stored.diagramScale) || 1)),
