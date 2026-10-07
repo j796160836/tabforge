@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { BaseDirectory, exists, mkdir, readDir, readTextFile, rename, stat, writeTextFile } from "@tauri-apps/plugin-fs";
+import { BaseDirectory, exists, mkdir, readDir, readTextFile, remove, rename, stat, writeTextFile } from "@tauri-apps/plugin-fs";
 import { parseChordPro } from "../domain/chordpro";
 import type { FileRef, SongRecord } from "../domain/types";
 
@@ -16,6 +17,13 @@ export interface LibraryStorage {
   createSong(source: string, title: string): Promise<SongRecord>;
   importSongs(): Promise<SongRecord[]>;
   exportSong(song: SongRecord): Promise<void>;
+  /** Re-reads one file; null when it no longer exists. */
+  readSongFile(fileRef: FileRef): Promise<SongRecord | null>;
+  /** Watches the library folder for changes from other apps or sync tools; returns a stop function. */
+  watchLibrary(onChange: (paths: string[]) => void): Promise<() => void>;
+  /** Saves `source` as a new file next to `original`, leaving the original untouched. */
+  createConflictCopy(original: FileRef, source: string, label: string): Promise<SongRecord>;
+  deleteSong(fileRef: FileRef): Promise<void>;
 }
 
 interface NativeSongFile {
@@ -36,6 +44,7 @@ function nativeToRecord(file: NativeSongFile): SongRecord {
     lastOpenedAt: 0,
     favorite: false,
     contentHash: file.hash,
+    baseSource: file.source,
   };
 }
 
@@ -75,6 +84,7 @@ async function mobileRecord(relativePath: string, source: string, modifiedAt = D
     lastOpenedAt: 0,
     favorite: false,
     contentHash: await hashSource(source),
+    baseSource: source,
   };
 }
 
@@ -189,6 +199,39 @@ class TauriLibraryStorage implements LibraryStorage {
     if (await isMobileRuntime()) await writeTextFile(String(path), song.document.source);
     else await invoke("write_song_atomic", { path: String(path), source: song.document.source, expectedHash: null });
   }
+
+  async readSongFile(fileRef: FileRef) {
+    if (fileRef.scheme === "appdata") {
+      const relativePath = mobileRelativePath(fileRef);
+      if (!await exists(relativePath, { baseDir: BaseDirectory.AppData })) return null;
+      return mobileRecord(relativePath, await readTextFile(relativePath, { baseDir: BaseDirectory.AppData }));
+    }
+    const [file] = await invoke<NativeSongFile[]>("read_song_files", { paths: [fileRef.uri] });
+    return file ? nativeToRecord(file) : null;
+  }
+
+  async watchLibrary(onChange: (paths: string[]) => void) {
+    // The mobile sandbox only changes through the app itself.
+    const root = localStorage.getItem("guitar-score.library-root");
+    if (await isMobileRuntime() || !root) return () => {};
+    const unlisten = await listen<{ paths: string[] }>("library-changed", (event) => onChange(event.payload.paths));
+    await invoke("watch_library", { root });
+    return () => { unlisten(); void invoke("unwatch_library"); };
+  }
+
+  async createConflictCopy(original: FileRef, source: string, label: string) {
+    if (original.scheme === "appdata") {
+      const relativePath = await uniqueMobilePath(`${original.displayName.replace(/\.[^.]+$/, "")}（衝突副本 ${label}）`);
+      await writeTextFile(relativePath, source, { baseDir: BaseDirectory.AppData });
+      return mobileRecord(relativePath, source);
+    }
+    return nativeToRecord(await invoke<NativeSongFile>("create_conflict_copy", { original: original.uri, source, label }));
+  }
+
+  async deleteSong(fileRef: FileRef) {
+    if (fileRef.scheme === "appdata") await remove(mobileRelativePath(fileRef), { baseDir: BaseDirectory.AppData });
+    else if (fileRef.scheme === "path") await invoke("delete_song_file", { path: fileRef.uri });
+  }
 }
 
 class BrowserLibraryStorage implements LibraryStorage {
@@ -218,6 +261,14 @@ class BrowserLibraryStorage implements LibraryStorage {
     anchor.click();
     URL.revokeObjectURL(anchor.href);
   }
+  async readSongFile() { return null; }
+  async watchLibrary() { return () => {}; }
+  async createConflictCopy(original: FileRef, source: string, label: string): Promise<SongRecord> {
+    const document = parseChordPro(source);
+    const displayName = `${original.displayName.replace(/\.[^.]+$/, "")}（衝突副本 ${label}）.cho`;
+    return { id: document.metadata.appId, fileRef: { scheme: "memory", uri: document.metadata.appId, displayName }, document, modifiedAt: Date.now(), lastOpenedAt: Date.now(), favorite: false, baseSource: source };
+  }
+  async deleteSong(fileRef: FileRef) { localStorage.removeItem(`guitar-score.file.${fileRef.uri}`); }
 }
 
 export const libraryStorage: LibraryStorage = isTauri() ? new TauriLibraryStorage() : new BrowserLibraryStorage();

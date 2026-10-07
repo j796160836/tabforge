@@ -24,6 +24,16 @@ export interface PreferencesRepository {
   recordChord(songId: string, chord: string): Promise<void>;
   saveDraft(songId: string, source: string, error?: string): Promise<void>;
   clearDraft(songId: string): Promise<void>;
+  /** Records the content now shared with the file; `origin` says whether this app or the outside wrote it. */
+  recordSync(songId: string, sync: SyncRecord): Promise<void>;
+}
+
+export interface SyncRecord {
+  fileUri: string;
+  baseSource: string;
+  baseHash: string;
+  origin: "local" | "external";
+  deleted?: boolean;
 }
 
 class LocalPreferencesRepository implements PreferencesRepository {
@@ -45,6 +55,11 @@ class LocalPreferencesRepository implements PreferencesRepository {
     localStorage.setItem(`guitar-score.draft.${songId}`, JSON.stringify({ source, error, updatedAt: Date.now() }));
   }
   async clearDraft(songId: string) { localStorage.removeItem(`guitar-score.draft.${songId}`); }
+  async recordSync(songId: string, sync: SyncRecord) {
+    const key = `guitar-score.sync.${songId}`;
+    const revision = (JSON.parse(localStorage.getItem(key) ?? "{}").revision ?? 0) + 1;
+    localStorage.setItem(key, JSON.stringify({ ...sync, revision, deletedAt: sync.deleted ? Date.now() : null, updatedAt: Date.now() }));
+  }
 }
 
 class SqlPreferencesRepository implements PreferencesRepository {
@@ -74,6 +89,15 @@ class SqlPreferencesRepository implements PreferencesRepository {
   async clearDraft(songId: string) {
     const db = await this.dbPromise;
     await db.execute("DELETE FROM draft_recovery WHERE song_id=$1", [songId]);
+  }
+  async recordSync(songId: string, sync: SyncRecord) {
+    const db = await this.dbPromise;
+    const now = Date.now();
+    await db.execute(
+      `INSERT INTO file_sync_state(song_id,file_uri,base_hash,base_source,revision,deleted_at,sync_source,updated_at) VALUES($1,$2,$3,$4,1,$5,$6,$7)
+       ON CONFLICT(song_id) DO UPDATE SET file_uri=$2,base_hash=$3,base_source=$4,revision=revision+1,deleted_at=$5,sync_source=$6,updated_at=$7`,
+      [songId, sync.fileUri, sync.baseHash, sync.baseSource, sync.deleted ? now : null, sync.origin, now],
+    );
   }
 }
 

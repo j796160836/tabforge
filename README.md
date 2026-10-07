@@ -14,6 +14,7 @@ React 19 front end, Tauri 2 native shell, SQLite for the personal index and pref
 - Library search, tag filtering, sorting, import, export, and a print layout
 - Per-song transposition, capo, font size, display mode, and auto-scroll preferences
 - Tauri desktop folder scanning, SHA-256 conflict detection, and near-atomic writes
+- Cross-device sync through any OS sync folder (iCloud Drive, Dropbox, OneDrive, Syncthing): file watching, three-way merges, and conflict copies
 - SQLite migrations: score index, FTS5, reading state, chord fingerings, drafts, and sync state
 - Responsive desktop, tablet, and phone layouts with dark mode
 - Browser fallback, so the front end can be developed without Rust installed
@@ -76,11 +77,20 @@ written back to the location the user chooses in the system picker.
   preferences, and recovery data.
 - Browser development mode uses localStorage to emulate the file and preference services.
 
-## Phase two
+## Sync
 
-`file_sync_state` already reserves revision, base hash, deletion markers, and sync origin.
-Later work can add file watching, three-way merges, conflict copies, and cross-device exchange
-through an OS sync folder — no custom backend required.
+Put the score folder inside any OS sync folder to share it between devices — no custom backend.
+On desktop, the app watches the folder and reconciles each changed file against the last version
+it read (kept in `file_sync_state.base_source`):
+
+- Changed elsewhere, no local edits: reload it.
+- Both sides edited different lines: three-way merge and save the result.
+- Both sides edited the same lines: keep the file as it is on disk and save the local edits as
+  `<title>（衝突副本 <date time>）.cho`, marked with `{x-conflict-of: <original id>}`.
+- Deleted elsewhere: drop it, or recreate it if local edits were still unsaved.
+
+Conflict copies made by sync tools themselves (same `{x-app-id}` as the original) are detected too.
+Opening a conflict copy offers to replace the original with it or to delete it.
 
 ## License
 

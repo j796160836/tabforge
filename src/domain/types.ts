@@ -36,6 +36,8 @@ export interface SongMetadata {
   capo: number;
   tags: string[];
   appId: string;
+  /** {x-conflict-of}: id of the song this file is a conflict copy of. */
+  conflictOf: string;
 }
 
 export interface SongDocument {
@@ -66,6 +68,10 @@ export interface SongRecord {
   lastOpenedAt: number;
   favorite: boolean;
   contentHash?: string;
+  /** Last content known to be on disk; the common ancestor when merging external changes. */
+  baseSource?: string;
+  /** Set for sync-tool conflict copies that still carry the original {x-app-id}. */
+  conflictOf?: string;
   archived?: boolean;
 }
 

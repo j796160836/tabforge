@@ -25,6 +25,7 @@ const META_NAMES: Record<string, keyof SongMetadata> = {
   capo: "capo",
   "x-tags": "tags",
   "x-app-id": "appId",
+  "x-conflict-of": "conflictOf",
 };
 
 const START_SECTION = /^(?:start_of_|soc$|sov$)(chorus|verse|bridge|tab|grid)?/;
@@ -47,6 +48,7 @@ export function emptyMetadata(): SongMetadata {
     capo: 0,
     tags: [],
     appId: crypto.randomUUID(),
+    conflictOf: "",
   };
 }
 

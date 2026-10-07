@@ -12,6 +12,7 @@ import { VisualEditor } from "./components/VisualEditor";
 import { ScoreRenderer } from "./components/ScoreRenderer";
 import { ChordDiagram } from "./components/ChordDiagram";
 import { ViewerToolbar } from "./components/ViewerToolbar";
+import { asConflictCopy, asOriginal, conflictLabel, conflictOriginId, dedupeSongIds, reconcile } from "./domain/sync";
 import "./App.css";
 
 type Workspace = "library" | "viewer" | "editor";
@@ -54,6 +55,13 @@ function App() {
   const keptConflicts = useRef(new Set<string>());
   const [lastPlayed, setLastPlayed] = useState<Pick<SongViewState, "transpose" | "capo"> | null>(null);
   const [lastKeys, setLastKeys] = useState<Record<string, string>>({});
+  // Latest values for timers and watcher callbacks, which outlive the render that created them.
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const syncFileRef = useRef<(path: string) => Promise<void>>(async () => {});
+  const [libraryRoot, setLibraryRoot] = useState(() => localStorage.getItem("guitar-score.library-root"));
 
   const selected = songs.find((song) => song.id === selectedId) ?? songs[0];
   const tags = useMemo(() => [...new Set(songs.flatMap((song) => song.document.metadata.tags))], [songs]);
@@ -75,13 +83,35 @@ function App() {
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return;
     void isMobileRuntime().then(setNativeMobile);
-    void libraryStorage.scanLibrary().then((loaded) => {
-      if (!loaded.length) return;
+    void libraryStorage.scanLibrary().then((scanned) => {
+      if (!scanned.length) return;
+      const loaded = dedupeSongIds(scanned);
       setSongs(loaded);
       void indexSongs(loaded);
       setSelectedId((current) => loaded.some((song) => song.id === current) ? current : loaded[0].id);
     }).catch(() => setNotice("無法重新開啟上次的曲譜資料夾，請重新選擇。"));
   }, []);
+
+  useEffect(() => {
+    if (!window.__TAURI_INTERNALS__ || !libraryRoot) return;
+    let stop = () => {};
+    let cancelled = false;
+    let timer = 0;
+    const pending = new Set<string>();
+    let queue = Promise.resolve();
+    void libraryStorage.watchLibrary((paths) => {
+      paths.forEach((path) => pending.add(path));
+      // Sync tools and atomic saves fire bursts of events; handle each file once the burst settles.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const batch = [...pending];
+        pending.clear();
+        for (const path of batch) queue = queue.then(() => syncFileRef.current(path)).catch(() => {});
+      }, 400);
+    }).then((unwatch) => { if (cancelled) unwatch(); else stop = unwatch; })
+      .catch(() => setNotice("無法監看曲譜資料夾，其他裝置的修改需重新開啟 App 才會出現。"));
+    return () => { cancelled = true; window.clearTimeout(timer); stop(); };
+  }, [libraryRoot]);
 
   useEffect(() => {
     if (!selected) return;
@@ -119,35 +149,144 @@ function App() {
 
   const updateSource = useCallback((source: string) => {
     if (!selected) return;
+    const id = selected.id;
     const nextDocument = parseChordPro(source, selected.document.revision + 1);
-    const nextSongs = songs.map((song) => song.id === selected.id ? { ...song, document: nextDocument, modifiedAt: Date.now() } : song);
-    setSongs(nextSongs);
+    setSongs((current) => current.map((song) => song.id === id ? { ...song, document: nextDocument, modifiedAt: Date.now() } : song));
+    schedulePersist(id);
+  }, [selected]);
+
+  function schedulePersist(id: string, delay = 750) {
     setSaveState("saving");
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(async () => {
-      try {
-        await preferencesRepository.saveDraft(selected.id, source);
-        const conflict = capoConflict(nextDocument);
-        if (conflict && !keptConflicts.current.has(`${selected.id}:${conflict.capo}:${conflict.tuneDown}`)) {
-          setSaveState("error");
-          setCapoPrompt({ source, conflict });
-          return;
-        }
-        if (selected.fileRef.scheme !== "memory" || !window.__TAURI_INTERNALS__) {
-          const hash = await libraryStorage.writeSongAtomic(selected.fileRef, source, selected.contentHash);
-          setSongs((current) => current.map((song) => song.id === selected.id ? { ...song, contentHash: hash } : song));
-        }
-        saveLocalSongs(nextSongs);
-        void indexSongs(nextSongs.filter((song) => song.id === selected.id));
-        await preferencesRepository.clearDraft(selected.id);
-        setSaveState("saved");
-      } catch (error) {
-        await preferencesRepository.saveDraft(selected.id, source, String(error));
+    // Read the record when the timer fires so the save uses the latest text and file hash.
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null;
+      const record = songsRef.current.find((song) => song.id === id);
+      if (record) void persistRecord(record);
+    }, delay);
+  }
+
+  async function persistRecord(record: SongRecord) {
+    const source = record.document.source;
+    try {
+      await preferencesRepository.saveDraft(record.id, source);
+      const conflict = capoConflict(record.document);
+      if (conflict && !keptConflicts.current.has(`${record.id}:${conflict.capo}:${conflict.tuneDown}`)) {
         setSaveState("error");
-        setNotice("儲存失敗，已保留復原草稿。檔案可能已由其他程式修改。");
+        setCapoPrompt({ source, conflict });
+        return;
       }
-    }, 750);
-  }, [selected, songs]);
+      if (record.fileRef.scheme !== "memory" || !window.__TAURI_INTERNALS__) {
+        const hash = await libraryStorage.writeSongAtomic(record.fileRef, source, record.contentHash);
+        patchSong(record.id, { contentHash: hash, baseSource: source });
+        void preferencesRepository.recordSync(record.id, { fileUri: record.fileRef.uri, baseSource: source, baseHash: hash, origin: "local" });
+      }
+      saveLocalSongs(songsRef.current);
+      void indexSongs([record]);
+      await preferencesRepository.clearDraft(record.id);
+      setSaveState("saved");
+    } catch (error) {
+      if (String(error).includes("FILE_CONFLICT")) {
+        // Someone else wrote the file since we last read it: merge with their version instead of failing.
+        await syncFile(record.fileRef.uri);
+        return;
+      }
+      await preferencesRepository.saveDraft(record.id, source, String(error));
+      setSaveState("error");
+      setNotice("儲存失敗，已保留復原草稿。");
+    }
+  }
+
+  function patchSong(id: string, patch: Partial<SongRecord>) {
+    setSongs((current) => current.map((song) => song.id === id ? { ...song, ...patch } : song));
+  }
+
+  /** Brings one song in line with its file after another app, device or sync tool changed it. */
+  async function syncFile(path: string) {
+    const record = songsRef.current.find((song) => samePath(song.fileRef.uri, path));
+    const disk = await libraryStorage.readSongFile(record?.fileRef ?? { scheme: "path", uri: path, displayName: path.split(/[\\/]/).pop() ?? path });
+    if (!record) {
+      if (!disk) return;
+      setSongs((current) => current.some((song) => samePath(song.fileRef.uri, path)) ? current : dedupeSongIds([disk, ...current]));
+      void indexSongs([disk]);
+      return;
+    }
+    const title = record.document.metadata.title;
+    const decision = reconcile(record.baseSource ?? record.document.source, record.document.source, disk?.document.source ?? null);
+    const takeDisk = (file: SongRecord): Partial<SongRecord> => ({ document: parseChordPro(file.document.source, record.document.revision + 1), contentHash: file.contentHash, baseSource: file.document.source, modifiedAt: file.modifiedAt });
+    const external = (file: SongRecord) => void preferencesRepository.recordSync(record.id, { fileUri: record.fileRef.uri, baseSource: file.document.source, baseHash: file.contentHash ?? "", origin: "external" });
+    switch (decision.type) {
+      case "local-ahead":
+        return;
+      case "in-sync":
+        patchSong(record.id, { contentHash: disk!.contentHash, baseSource: disk!.document.source });
+        setSaveState("saved");
+        return;
+      case "reload":
+        patchSong(record.id, takeDisk(disk!));
+        external(disk!);
+        void indexSongs([disk!]);
+        if (record.id === selectedIdRef.current) setNotice(`「${title}」已由其他裝置或程式更新。`);
+        return;
+      case "merged": {
+        const merged = { ...record, document: parseChordPro(decision.source, record.document.revision + 1), contentHash: disk!.contentHash, baseSource: disk!.document.source };
+        setSongs((current) => current.map((song) => song.id === record.id ? merged : song));
+        external(disk!);
+        setNotice(`「${title}」在其他裝置也有修改，已自動合併。`);
+        await persistRecord(merged);
+        return;
+      }
+      case "conflict": {
+        if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
+        const copy = await libraryStorage.createConflictCopy(record.fileRef, asConflictCopy(decision.local, record.id), conflictLabel());
+        setSongs((current) => dedupeSongIds([copy, ...current.map((song) => song.id === record.id ? { ...song, ...takeDisk(disk!) } : song)]));
+        external(disk!);
+        void indexSongs([disk!, copy]);
+        setSaveState("saved");
+        setNotice(`「${title}」在其他裝置改到同一段。已保留其他裝置的版本，你的修改另存為衝突副本。`);
+        return;
+      }
+      case "deleted":
+        setSongs((current) => current.filter((song) => song.id !== record.id));
+        void preferencesRepository.recordSync(record.id, { fileUri: record.fileRef.uri, baseSource: "", baseHash: "", origin: "external", deleted: true });
+        if (record.id === selectedIdRef.current) setSelectedId(songsRef.current.find((song) => song.id !== record.id)?.id ?? "");
+        setNotice(`「${title}」已在其他裝置或程式中刪除。`);
+        return;
+      case "restore":
+        setNotice(`「${title}」已在其他地方被刪除，但你還有未儲存的修改，已重新建立檔案。`);
+        await persistRecord({ ...record, contentHash: undefined });
+        return;
+    }
+  }
+
+  syncFileRef.current = syncFile;
+
+  /** Conflict copy wins: write its text over the original song, then drop the copy. */
+  async function keepConflictCopy(copy: SongRecord) {
+    const originId = conflictOriginId(copy);
+    const original = songsRef.current.find((song) => song.id === originId);
+    if (!originId || !original) { setNotice("找不到原曲，可能已被刪除。"); return; }
+    const updated = { ...original, document: parseChordPro(asOriginal(copy.document.source, originId), original.document.revision + 1), modifiedAt: Date.now() };
+    setSongs((current) => current.filter((song) => song.id !== copy.id).map((song) => song.id === original.id ? updated : song));
+    setSelectedId(original.id);
+    await persistRecord(updated);
+    await discardFile(copy);
+    setNotice(`已用衝突副本取代「${original.document.metadata.title}」。`);
+  }
+
+  async function deleteConflictCopy(copy: SongRecord) {
+    const originId = conflictOriginId(copy);
+    setSongs((current) => current.filter((song) => song.id !== copy.id));
+    setSelectedId(songsRef.current.find((song) => song.id === originId)?.id ?? songsRef.current.find((song) => song.id !== copy.id)?.id ?? "");
+    await discardFile(copy);
+    setNotice("已刪除衝突副本。");
+  }
+
+  async function discardFile(record: SongRecord) {
+    try { await libraryStorage.deleteSong(record.fileRef); }
+    catch (error) { setNotice(`無法刪除檔案：${String(error)}`); }
+    saveLocalSongs(songsRef.current.filter((song) => song.id !== record.id));
+  }
 
   function selectSong(id: string) {
     setSelectedId(id);
@@ -174,7 +313,8 @@ function App() {
   async function chooseLibrary() {
     const root = await libraryStorage.chooseLibraryRoot();
     if (!root) return;
-    const loaded = await libraryStorage.scanLibrary(root);
+    setLibraryRoot(root);
+    const loaded = dedupeSongIds(await libraryStorage.scanLibrary(root));
     if (loaded.length) { setSongs(loaded); setSelectedId(loaded[0].id); void indexSongs(loaded); setNotice(`已載入 ${loaded.length} 首曲譜`); }
     else setNotice("資料夾已設定；目前沒有可辨識的曲譜檔。");
   }
@@ -182,7 +322,7 @@ function App() {
   async function importSongs() {
     const imported = await libraryStorage.importSongs();
     if (!imported.length) return;
-    setSongs((current) => { const known = new Set(current.map((song) => song.id)); return [...imported.filter((song) => !known.has(song.id)), ...current]; });
+    setSongs((current) => { const known = new Set(current.map((song) => song.id)); return dedupeSongIds([...imported.filter((song) => !known.has(song.id)), ...current]); });
     setSelectedId(imported[0].id);
     void indexSongs(imported);
     setNotice(`已匯入 ${imported.length} 首曲譜`);
@@ -200,7 +340,7 @@ function App() {
     setRecentChords((current) => [chord, ...current.filter((item) => item !== chord)].slice(0, 10));
   }
 
-  if (!selected) return <div className="empty-app"><h1>TabForge 譜匠</h1><p>建立第一首可攜的文字吉他譜。</p><button className="primary" onClick={() => void createSong()}>建立曲譜</button></div>;
+  if (!selected) return <div className="empty-app">{notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="關閉通知">×</button></div>}<h1>TabForge 譜匠</h1><p>建立第一首可攜的文字吉他譜。</p><button className="primary" onClick={() => void createSong()}>建立曲譜</button></div>;
 
   return (
     <div className="app-shell">
@@ -216,13 +356,14 @@ function App() {
           <label className="search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋歌曲、歌手或歌詞" /></label>
           <div className="library-actions"><button className="primary" onClick={() => void createSong()}>＋ 新增曲譜</button><button onClick={() => void importSongs()}>匯入</button></div>
           <div className="filters"><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="排序"><option value="recent">最近開啟</option><option value="modified">最近修改</option><option value="title">標題</option></select><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="標籤篩選"><option value="">全部標籤</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}</select></div>
-          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}</strong><small>{song.document.metadata.artist || "未設定演唱者"}</small><span>{song.document.metadata.key} 調 · {capoLabel(song.document.metadata.capo)}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
+          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}{conflictOriginId(song) && <em className="conflict-badge">衝突副本</em>}</strong><small>{song.document.metadata.artist || "未設定演唱者"}</small><span>{song.document.metadata.key} 調 · {capoLabel(song.document.metadata.capo)}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
           {nativeMobile
             ? <div className="mobile-library-note"><strong>裝置內曲庫</strong><span>曲譜會離線保存於 App，透過「匯入／匯出」與其他裝置交換。</span></div>
             : <button className="choose-folder" onClick={() => void chooseLibrary()}>⌘ 設定曲譜資料夾</button>}
         </aside>
         <main className={`main-workspace mode-${workspace}`} ref={mainRef} onClick={() => autoScrolling && setAutoScrolling(false)}>
           {workspace === "library" ? <LibraryOverview songs={visibleSongs} lastKeys={lastKeys} onSelect={selectSong} onCreate={() => void createSong()} /> : workspace === "viewer" ? <>
+            {conflictOriginId(selected) && <ConflictBanner copy={selected} original={songs.find((song) => song.id === conflictOriginId(selected))} onOpenOriginal={selectSong} onKeep={() => void keepConflictCopy(selected)} onDelete={() => void deleteConflictCopy(selected)} />}
             <SongHeader song={selected} onEdit={() => setWorkspace("editor")} onExport={() => void libraryStorage.exportSong(selected)} />
             <ViewerToolbar metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
             <div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} instrument={viewState.instrument} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
@@ -247,6 +388,19 @@ function App() {
 
 function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || "未分類"}</div><h1>{meta.title}</h1><p>{meta.artist || "未設定演唱者"}{meta.composer && ` · 曲：${meta.composer}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>列印</button><button onClick={onExport}>匯出</button><button className="primary" onClick={onEdit}>編輯曲譜</button></div><div className="song-facts"><span><small>原調</small>{meta.originalKey || "—"}</span><span><small>男調建議</small>{meta.maleKey || "—"}</span><span><small>女調建議</small>{meta.femaleKey || "—"}</span><span><small>譜面調</small>{meta.key || "—"}</span><span><small>拍號</small>{meta.timeSignature || "—"}</span><span><small>速度</small>{meta.tempo || "—"}</span><span><small>建議 Capo</small>{capoLabel(meta.capo)}</span></div></header>; }
 
+
+function ConflictBanner({ copy, original, onOpenOriginal, onKeep, onDelete }: { copy: SongRecord; original?: SongRecord; onOpenOriginal: (id: string) => void; onKeep: () => void; onDelete: () => void }) {
+  // Both actions change files, so each needs a second click to confirm.
+  const [confirming, setConfirming] = useState<"keep" | "delete" | null>(null);
+  useEffect(() => setConfirming(null), [copy.id]);
+  const originalTitle = original?.document.metadata.title ?? "原曲";
+  return <div className="conflict-banner" role="status">
+    <div><strong>這是「{originalTitle}」的衝突副本</strong><span>同一首歌在兩個地方改到同一段時，譜匠會保留兩個版本。檔案：{copy.fileRef.displayName}</span></div>
+    {confirming
+      ? <div className="conflict-actions"><span>{confirming === "keep" ? `用這個版本覆蓋「${originalTitle}」？` : "刪除這個衝突副本的檔案？"}</span><button className="primary" onClick={confirming === "keep" ? onKeep : onDelete}>{confirming === "keep" ? "確定取代" : "確定刪除"}</button><button onClick={() => setConfirming(null)}>取消</button></div>
+      : <div className="conflict-actions">{original && <button onClick={() => onOpenOriginal(original.id)}>開啟原曲</button>}<button disabled={!original} onClick={() => setConfirming("keep")}>以此版本取代原曲</button><button onClick={() => setConfirming("delete")}>刪除此副本</button></div>}
+  </div>;
+}
 
 function CapoConflictDialog({ conflict, onChoose }: { conflict: CapoConflict; onChoose: (choice: "tune-down" | "capo" | "keep") => void }) {
   const tuneDown = capoLabel(-conflict.tuneDown);
@@ -273,7 +427,7 @@ function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongR
       const meta = song.document.metadata;
       const lastKey = lastKeys[song.id] ?? meta.key;
       return <button key={song.id} className="song-card" onClick={() => onSelect(song.id)}>
-        <div className="card-top"><span className="card-tag">{meta.tags[0] || "曲譜"}</span><span className="card-key" title="上次彈的調">{lastKey}</span></div>
+        <div className="card-top">{conflictOriginId(song) ? <span className="card-tag conflict-badge">衝突副本</span> : <span className="card-tag">{meta.tags[0] || "曲譜"}</span>}<span className="card-key" title="上次彈的調">{lastKey}</span></div>
         <div className="card-title"><h3>{meta.title}</h3><p>{meta.artist || "未設定演唱者"}</p></div>
         <dl className="card-keys"><div><dt>原調</dt><dd>{meta.originalKey || "—"}</dd></div><div><dt>男調</dt><dd>{meta.maleKey || "—"}</dd></div><div><dt>女調</dt><dd>{meta.femaleKey || "—"}</dd></div></dl>
         <span className="card-meta">{meta.timeSignature} · {meta.tempo || "—"} BPM{lastKey !== meta.key && ` · 上次彈 ${lastKey} 調`}</span>
@@ -283,6 +437,8 @@ function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongR
 }
 
 function updateVisualBody(song: SongRecord, lines: string[], onChange: (source: string) => void) { let cursor = 0; const rebuilt = song.document.blocks.map((block) => block.type === "line" || block.type === "blank" ? (lines[cursor++] ?? block.raw) : block.raw); onChange(rebuilt.join("\n")); }
+/** File paths from the watcher and from scans can differ in Unicode normalization (macOS) and separators. */
+function samePath(a: string, b: string) { return a.normalize("NFC").replace(/\\/g, "/") === b.normalize("NFC").replace(/\\/g, "/"); }
 function loadLocalSongs() { try { const stored = localStorage.getItem("guitar-score.browser-library"); if (stored) return (JSON.parse(stored) as Array<Omit<SongRecord, "document"> & { source: string }>).map((song) => ({ ...song, document: parseChordPro(song.source) })); } catch { /* use samples */ } return SAMPLE_SONGS; }
 function saveLocalSongs(songs: SongRecord[]) { localStorage.setItem("guitar-score.browser-library", JSON.stringify(songs.map(({ document, ...song }) => ({ ...song, source: document.source })))); }
 declare global { interface Window { __TAURI_INTERNALS__?: unknown } }
