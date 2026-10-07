@@ -5,6 +5,7 @@ const DEFAULT_STATE: SongViewState = {
   transpose: 0,
   capo: 0,
   zoom: 1,
+  chordScale: 1,
   diagramScale: 1,
   displayMode: "name",
   columns: 1,
@@ -13,7 +14,8 @@ const DEFAULT_STATE: SongViewState = {
 };
 
 export interface PreferencesRepository {
-  getSongState(songId: string): Promise<SongViewState>;
+  /** `fallback` seeds a song that has no saved state yet, e.g. the capo written in its file. */
+  getSongState(songId: string, fallback?: Partial<SongViewState>): Promise<SongViewState>;
   saveSongState(songId: string, state: SongViewState): Promise<void>;
   recentChords(songId: string): Promise<string[]>;
   recordChord(songId: string, chord: string): Promise<void>;
@@ -22,9 +24,9 @@ export interface PreferencesRepository {
 }
 
 class LocalPreferencesRepository implements PreferencesRepository {
-  async getSongState(songId: string) {
+  async getSongState(songId: string, fallback: Partial<SongViewState> = {}) {
     const stored = localStorage.getItem(`guitar-score.view.${songId}`);
-    return stored ? normalizeSongViewState(JSON.parse(stored)) : { ...DEFAULT_STATE };
+    return normalizeSongViewState(stored ? JSON.parse(stored) : fallback);
   }
   async saveSongState(songId: string, state: SongViewState) {
     localStorage.setItem(`guitar-score.view.${songId}`, JSON.stringify(state));
@@ -44,10 +46,10 @@ class LocalPreferencesRepository implements PreferencesRepository {
 
 class SqlPreferencesRepository implements PreferencesRepository {
   private dbPromise = import("@tauri-apps/plugin-sql").then(({ default: Database }) => Database.load("sqlite:guitar-score.db"));
-  async getSongState(songId: string) {
+  async getSongState(songId: string, fallback: Partial<SongViewState> = {}) {
     const db = await this.dbPromise;
     const rows = await db.select<Array<{ state_json: string }>>("SELECT state_json FROM song_state WHERE song_id = $1", [songId]);
-    return rows[0] ? normalizeSongViewState(JSON.parse(rows[0].state_json)) : { ...DEFAULT_STATE };
+    return normalizeSongViewState(rows[0] ? JSON.parse(rows[0].state_json) : fallback);
   }
   async saveSongState(songId: string, state: SongViewState) {
     const db = await this.dbPromise;
@@ -82,6 +84,10 @@ export function normalizeSongViewState(stored: StoredSongViewState): SongViewSta
     ...DEFAULT_STATE,
     ...stored,
     displayMode: displayMode as SongViewState["displayMode"],
+    transpose: Math.round(Number(stored.transpose) || 0),
+    capo: Math.min(12, Math.max(0, Math.round(Number(stored.capo) || 0))),
+    zoom: Math.min(1.6, Math.max(.75, Number(stored.zoom) || 1)),
+    chordScale: Math.min(1.6, Math.max(.7, Number(stored.chordScale ?? stored.zoom) || 1)),
     diagramScale: Math.min(1.6, Math.max(.7, Number(stored.diagramScale) || 1)),
   };
 }

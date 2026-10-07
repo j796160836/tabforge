@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseChord, parseChordPro, serializeDocument, updateMetadata } from "./chordpro";
-import { chordToDegree, pitchDistance, transposeChord, transposeSource } from "./transpose";
+import { chordToDegree, keyAt, pitchDistance, transposeChord, transposeSource } from "./transpose";
 
 describe("ChordPro parser", () => {
   it("parses metadata, sections and inline chords", () => {
@@ -44,5 +44,20 @@ describe("transposition", () => {
   it("calculates signed nearest key distance and scale degree", () => {
     expect(pitchDistance("C", "B")).toBe(-1);
     expect(chordToDegree("G7", "C")).toBe("57");
+  });
+});
+
+describe("singer key suggestions", () => {
+  it("parses and writes male and female keys", () => {
+    const document = parseChordPro("{title: 歌}\n{x-male-key: G}\n{x-female-key: C}");
+    expect([document.metadata.maleKey, document.metadata.femaleKey]).toEqual(["G", "C"]);
+    const next = updateMetadata(document.source, { ...document.metadata, femaleKey: "D" });
+    expect(parseChordPro(next).metadata.femaleKey).toBe("D");
+  });
+});
+
+describe("keyAt", () => {
+  it("spells transposed keys like the key picker", () => {
+    expect([keyAt("C", 1), keyAt("A", -3), keyAt("G", 11), keyAt("Am", 2)]).toEqual(["Db", "F#", "F#", "Bm"]);
   });
 });

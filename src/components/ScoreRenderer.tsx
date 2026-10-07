@@ -1,4 +1,4 @@
-import { chordToDegree, transposeChord } from "../domain/transpose";
+import { chordToDegree, keyAt, transposeChord } from "../domain/transpose";
 import { findVoicing } from "../domain/chords";
 import type { ChordDisplayMode, InlineToken, SongDocument } from "../domain/types";
 import { ChordDiagram } from "./ChordDiagram";
@@ -6,17 +6,21 @@ import { ChordDiagram } from "./ChordDiagram";
 interface Props {
   document: SongDocument;
   transpose: number;
+  /** Capo fret: chords are drawn as the shapes to fret below the capo, so they sound in the transposed key. */
+  capo?: number;
   displayMode: ChordDisplayMode;
   zoom: number;
+  chordScale: number;
   diagramScale: number;
   columns: 1 | 2;
   onChordClick?: (chord: string) => void;
 }
 
-export function ScoreRenderer({ document, transpose, displayMode, zoom, diagramScale, columns, onChordClick }: Props) {
-  const key = transposeChord(document.metadata.key || "C", transpose, document.metadata.key);
+export function ScoreRenderer({ document, transpose, capo = 0, displayMode, zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
+  const shift = transpose - capo;
+  const key = keyAt(document.metadata.key || "C", shift);
   return (
-    <article className={`score-sheet columns-${columns}`} style={{ "--score-zoom": zoom } as React.CSSProperties}>
+    <article className={`score-sheet columns-${columns}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
       {document.blocks.map((block, blockIndex) => {
         if (block.type === "directive") {
           if (block.name === "comment") return <p className="score-note" key={blockIndex}>{block.value}</p>;
@@ -30,14 +34,14 @@ export function ScoreRenderer({ document, transpose, displayMode, zoom, diagramS
           <div className="lyric-line" key={blockIndex}>
             {groupInlineTokens(block.tokens).map((segment, segmentIndex) => {
               if (!segment.chord) return <span className="chord-segment plain" key={segmentIndex}><span className="chord-spacer" aria-hidden="true" /><span className="chord-lyric">{segment.lyric || "\u00a0"}</span></span>;
-              const chord = transposeChord(segment.chord, transpose, key);
+              const chord = transposeChord(segment.chord, shift, key);
               const label = displayMode === "degree" ? chordToDegree(chord, key) : chord;
               const voicing = findVoicing(chord);
               return (
                 <span className={`chord-segment mode-${displayMode}`} key={segmentIndex}>
                   <button className="inline-chord" onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
-                    {(displayMode === "name" || displayMode === "degree" || !voicing) && <span>{label}</span>}
-                    {displayMode === "diagram" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} />}
+                    <span>{label}</span>
+                    {displayMode === "diagram" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
                   </button>
                   <span className="chord-lyric">{segment.lyric || "\u00a0"}</span>
                 </span>

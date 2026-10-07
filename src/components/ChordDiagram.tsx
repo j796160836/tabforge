@@ -1,21 +1,21 @@
 import type { ChordVoicing } from "../domain/types";
 
-interface Props { voicing: ChordVoicing; compact?: boolean; scale?: number; }
+interface Props { voicing: ChordVoicing; compact?: boolean; scale?: number; showTitle?: boolean; }
 
-export function ChordDiagram({ voicing, compact = false, scale = 1 }: Props) {
+export function ChordDiagram({ voicing, compact = false, scale = 1, showTitle = true }: Props) {
   const safeScale = Math.min(1.6, Math.max(.7, scale));
   const viewWidth = compact ? 78 : 126;
-  const viewHeight = compact ? 92 : 148;
+  const top = showTitle ? (compact ? 34 : 46) : (compact ? 16 : 24);
+  const viewHeight = top + (compact ? 55 : 90) + 15;
   const width = viewWidth * safeScale;
   const height = viewHeight * safeScale;
   const left = compact ? 14 : 24;
-  const top = compact ? 22 : 34;
   const stringGap = compact ? 10 : 16;
   const fretGap = compact ? 11 : 18;
   const dotRadius = compact ? 3.8 : 5.5;
   return (
     <svg className="chord-diagram" width={width} height={height} viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="img" aria-label={`${voicing.chord} 和弦按法`}>
-      <text x={viewWidth / 2} y={compact ? 12 : 17} textAnchor="middle" className="diagram-title">{voicing.chord}</text>
+      {showTitle && <text x={viewWidth / 2} y={compact ? 12 : 17} textAnchor="middle" className="diagram-title">{voicing.chord}</text>}
       {voicing.baseFret > 1 && <text x="2" y={top + fretGap} className="base-fret">{voicing.baseFret}fr</text>}
       {[0, 1, 2, 3, 4, 5].map((string) => (
         <line key={`s${string}`} x1={left + string * stringGap} x2={left + string * stringGap} y1={top} y2={top + fretGap * 5} />

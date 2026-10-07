@@ -8,6 +8,8 @@ const SOURCES = [
 {composer: Johnny}
 {key: C}
 {original_key: C}
+{x-male-key: C}
+{x-female-key: F}
 {tempo: 82}
 {time: 4/4}
 {capo: 0}
@@ -30,7 +32,9 @@ const SOURCES = [
 `{title: 夜車}
 {artist: 個人曲庫}
 {key: G}
-{original_key: G}
+{original_key: A}
+{x-male-key: G}
+{x-female-key: C}
 {tempo: 72}
 {time: 6/8}
 {capo: 2}

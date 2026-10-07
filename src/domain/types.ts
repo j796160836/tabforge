@@ -29,6 +29,8 @@ export interface SongMetadata {
   arranger: string;
   key: string;
   originalKey: string;
+  maleKey: string;
+  femaleKey: string;
   timeSignature: string;
   tempo: number | null;
   capo: number;
@@ -85,6 +87,7 @@ export interface SongViewState {
   transpose: number;
   capo: number;
   zoom: number;
+  chordScale: number;
   diagramScale: number;
   displayMode: ChordDisplayMode;
   columns: 1 | 2;

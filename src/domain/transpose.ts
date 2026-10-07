@@ -7,6 +7,8 @@ const PITCH: Record<string, number> = Object.fromEntries([
   ...FLATS.map((note, index) => [note, index]),
 ]);
 
+export const ALL_KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+
 const FLAT_KEYS = new Set(["F", "Bb", "Eb", "Ab", "Db", "Gb", "Cm", "Dm", "Fm", "Gm", "Bbm", "Ebm"]);
 
 export function transposeChord(value: string, semitones: number, targetKey = "C"): string {
@@ -47,4 +49,12 @@ export function chordToDegree(chordName: string, key: string): string {
   const interval = (PITCH[`${chord.root}${chord.accidental}`] - PITCH[`${tonic.root}${tonic.accidental}`] + 12) % 12;
   const degree = ["1", "♭2", "2", "♭3", "3", "4", "♯4", "5", "♭6", "6", "♭7", "7"][interval];
   return `${degree}${chord.suffix}${chord.bass ? "/…" : ""}`;
+}
+
+/** Shifts a key by semitones and spells it with the same names as ALL_KEYS, keeping any minor suffix. */
+export function keyAt(key: string, semitones: number): string {
+  const chord = parseChord(key);
+  const pitch = chord ? PITCH[`${chord.root}${chord.accidental}`] : undefined;
+  if (!chord || pitch === undefined) return key;
+  return `${ALL_KEYS[(pitch + semitones + 120) % 12]}${chord.suffix}`;
 }

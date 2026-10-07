@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { parseChordPro } from "../domain/chordpro";
+import { ScoreRenderer } from "./ScoreRenderer";
 import { parseInline } from "../domain/chordpro";
 import { groupInlineTokens } from "./ScoreRenderer";
 
@@ -20,5 +24,41 @@ describe("groupInlineTokens", () => {
       { chord: "C", lyric: "" },
       { chord: "G", lyric: "開始" },
     ]);
+  });
+});
+
+describe("independent score sizes", () => {
+  it("passes separate lyric, chord and diagram scales to the rendered score", () => {
+    const props = { document: parseChordPro("{title: 練習}\n[C]歌詞"), transpose: 0, zoom: 1.5, chordScale: .8, diagramScale: 1.2, columns: 1 as const };
+    const text = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "name" }));
+    expect(text).toContain("--score-zoom:1.5;--chord-scale:0.8");
+    const small = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "diagram", diagramScale: .7 }));
+    const large = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "diagram" }));
+    expect(large).toContain("--score-zoom:1.5;--chord-scale:0.8");
+    expect(small).not.toEqual(large);
+    expect(large).toContain("<span>C</span>");
+    expect(large).not.toContain("diagram-title");
+  });
+});
+
+describe("capo", () => {
+  const document = parseChordPro("{key: A}\n[A]歌[E]詞[F#m]");
+  const render = (transpose: number, capo: number, displayMode: "name" | "degree" = "name") =>
+    renderToStaticMarkup(createElement(ScoreRenderer, { document, transpose, capo, displayMode, zoom: 1, chordScale: 1, diagramScale: 1, columns: 1 }));
+
+  it("shows the shapes to play below the capo", () => {
+    const text = render(0, 2);
+    expect(text).toContain("<span>G</span>");
+    expect(text).toContain("<span>D</span>");
+    expect(text).toContain("<span>Em</span>");
+  });
+
+  it("combines with transpose", () => {
+    expect(render(2, 2)).toContain("<span>A</span>");
+    expect(render(1, 3)).toContain("<span>Em</span>");
+  });
+
+  it("keeps degrees unchanged", () => {
+    expect(render(0, 2, "degree")).toContain("<span>5</span>");
   });
 });

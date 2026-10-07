@@ -17,6 +17,8 @@ const META_NAMES: Record<string, keyof SongMetadata> = {
   arranger: "arranger",
   key: "key",
   original_key: "originalKey",
+  "x-male-key": "maleKey",
+  "x-female-key": "femaleKey",
   time: "timeSignature",
   tempo: "tempo",
   capo: "capo",
@@ -37,6 +39,8 @@ export function emptyMetadata(): SongMetadata {
     arranger: "",
     key: "C",
     originalKey: "C",
+    maleKey: "",
+    femaleKey: "",
     timeSignature: "4/4",
     tempo: 80,
     capo: 0,
@@ -138,7 +142,8 @@ export function updateMetadata(source: string, metadata: SongMetadata): string {
   const values: [string, string][] = [
     ["title", metadata.title], ["subtitle", metadata.subtitle], ["artist", metadata.artist],
     ["composer", metadata.composer], ["lyricist", metadata.lyricist], ["arranger", metadata.arranger],
-    ["key", metadata.key], ["original_key", metadata.originalKey], ["time", metadata.timeSignature],
+    ["key", metadata.key], ["original_key", metadata.originalKey], ["x-male-key", metadata.maleKey], ["x-female-key", metadata.femaleKey],
+    ["time", metadata.timeSignature],
     ["tempo", metadata.tempo?.toString() ?? ""], ["capo", metadata.capo.toString()],
     ["x-tags", metadata.tags.join(",")], ["x-app-id", metadata.appId],
   ];
