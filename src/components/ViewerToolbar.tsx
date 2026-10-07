@@ -14,13 +14,17 @@ interface Props {
   lastPlayed: Pick<SongViewState, "transpose" | "capo"> | null;
   autoScrolling: boolean;
   onToggleAutoScroll: () => void;
+  /** Song title, shown in the toolbar while the header is hidden in focus mode. */
+  title: string;
+  focusMode: boolean;
+  onToggleFocus: () => void;
 }
 
 const DISPLAY_MODES: Array<[ChordDisplayMode, string]> = [["name", "和弦名稱"], ["degree", "級數"], ["lyrics", "只顯示歌詞"]];
 const INSTRUMENTS: Array<[Instrument, string]> = [["guitar", "吉他"], ["ukulele", "烏克麗麗"]];
 const DIAGRAM_LAYOUTS: Array<[DiagramLayout, string]> = [["none", "不顯示"], ["inline", "和弦下方"], ["right", "右側"], ["bottom", "下方"]];
 
-export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoScrolling, onToggleAutoScroll }: Props) {
+export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoScrolling, onToggleAutoScroll, title, focusMode, onToggleFocus }: Props) {
   const [openMenu, setOpenMenu] = useState<Menu | null>(null);
   const playKey = keyAt(metadata.key, viewState.transpose);
   const shapeKey = keyAt(playKey, -viewState.capo);
@@ -47,6 +51,7 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
 
   return (
     <div className="viewer-tools">
+      {focusMode && <strong className="focus-title">{title}</strong>}
       <ToolMenu label="調性" summary={`${playKey} 調${viewState.capo ? ` · ${capoLabel(viewState.capo)}` : ""}`} open={openMenu === "key"} onToggle={() => toggle("key")} onClose={close}>
         <section>
           <h4>移調<small>原譜 {metadata.key} 調</small></h4>
@@ -92,6 +97,7 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
         </section>
       </ToolMenu>
       <button className={`auto-scroll-button ${autoScrolling ? "active-button" : ""}`} onClick={(event) => { event.stopPropagation(); onToggleAutoScroll(); }}>{autoScrolling ? "暫停捲動" : "自動捲動"}</button>
+      <button className={`focus-button ${focusMode ? "active-button" : ""}`} aria-pressed={focusMode} title={focusMode ? "離開全螢幕（Esc）" : "全螢幕彈奏"} onClick={(event) => { event.stopPropagation(); onToggleFocus(); }}>{focusMode ? "離開全螢幕" : "全螢幕"}</button>
     </div>
   );
 }

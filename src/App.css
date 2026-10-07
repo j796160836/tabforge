@@ -469,3 +469,19 @@ select, .tool-group select, .filters select { appearance: none; -webkit-appearan
 .conflict-actions button { font-size: 12px; padding: 7px 12px; }
 @media (max-width: 1100px) { .conflict-banner { margin: 16px 24px 0; } }
 @media (max-width: 760px) { .conflict-banner { margin: 12px 14px 0; } }
+
+/* 全螢幕彈奏：隱藏導覽、曲庫與曲目標題，只留工具列與譜面。 */
+.focus-title { display: none; }
+.app-shell.focus-mode { display: block; }
+.app-shell.focus-mode .topbar, .app-shell.focus-mode .library-sidebar, .app-shell.focus-mode .mobile-nav, .app-shell.focus-mode .song-header, .app-shell.focus-mode .conflict-banner { display: none !important; }
+.app-shell.focus-mode .workspace { display: block; height: 100vh; height: 100dvh; }
+.app-shell.focus-mode .main-workspace { height: 100%; overflow-y: auto; }
+.app-shell.focus-mode .viewer-tools { margin: 0; padding: calc(10px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 10px max(24px, env(safe-area-inset-left)); border-top: 0; }
+.app-shell.focus-mode .focus-title { display: block; min-width: 0; max-width: 40vw; overflow: hidden; margin-right: 6px; font: 600 16px Georgia, "Noto Serif TC", serif; white-space: nowrap; text-overflow: ellipsis; }
+.app-shell.focus-mode .score-container { max-width: none; min-height: calc(100dvh - 120px); margin: 12px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); padding: clamp(20px, 3vw, 44px); }
+.focus-button { border-radius: 999px; }
+.auto-scroll-button + .focus-button { margin-left: 0; }
+
+/* 手指縮放：譜面不讓瀏覽器自己縮放整頁，只保留上下捲動。 */
+.score-container { position: relative; touch-action: pan-x pan-y; }
+.pinch-indicator { position: sticky; top: 12px; z-index: 5; float: right; margin: -8px -8px 0 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: var(--surface); box-shadow: var(--shadow); font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }

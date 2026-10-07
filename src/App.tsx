@@ -12,6 +12,7 @@ import { VisualEditor } from "./components/VisualEditor";
 import { ScoreRenderer } from "./components/ScoreRenderer";
 import { ChordDiagram } from "./components/ChordDiagram";
 import { ViewerToolbar } from "./components/ViewerToolbar";
+import { usePinchZoom } from "./hooks/usePinchZoom";
 import { asConflictCopy, asOriginal, conflictLabel, conflictOriginId, dedupeSongIds, reconcile } from "./domain/sync";
 import "./App.css";
 
@@ -45,8 +46,13 @@ function App() {
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [notice, setNotice] = useState("");
   const [autoScrolling, setAutoScrolling] = useState(false);
+  // Focus mode hides the navigation, library and song header so the score fills the screen.
+  const [focusMode, setFocusMode] = useState(() => localStorage.getItem("guitar-score.focus") === "1");
   const [nativeMobile, setNativeMobile] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const scoreRef = useRef<HTMLDivElement>(null);
+  const pinchBase = useRef<SongViewState | null>(null);
+  const [pinchZoom, setPinchZoom] = useState<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   // Id of the song whose saved view state is in `viewState`; guards against saving one song's state under another.
   const loadedStateId = useRef<string | null>(null);
@@ -140,6 +146,27 @@ function App() {
       .then((entries) => { if (!cancelled) setLastKeys(Object.fromEntries(entries)); });
     return () => { cancelled = true; };
   }, [workspace, songs]);
+
+  // Pinching the score scales lyrics, chords and diagrams together, within the toolbar's limits.
+  usePinchZoom(scoreRef, mainRef, {
+    start: () => { pinchBase.current = viewState; setPinchZoom(viewState.zoom); },
+    scale: (factor) => {
+      const base = pinchBase.current;
+      if (!base) return;
+      const zoom = clampScale(base.zoom * factor, .75, 1.6);
+      setPinchZoom(zoom);
+      setViewState((state) => ({ ...state, zoom, chordScale: clampScale(base.chordScale * factor, .7, 1.6, 1), diagramScale: clampScale(base.diagramScale * factor, .7, 1.6, 1) }));
+    },
+    end: () => { pinchBase.current = null; setPinchZoom(null); },
+  }, workspace === "viewer");
+
+  useEffect(() => {
+    try { localStorage.setItem("guitar-score.focus", focusMode ? "1" : "0"); } catch { /* preference only */ }
+    if (!focusMode) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !document.querySelector(".tool-menu.open, .chord-drawer, .confirm-dialog")) setFocusMode(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focusMode]);
 
   useEffect(() => {
     if (!autoScrolling || !viewState.autoScrollSpeed) return;
@@ -343,7 +370,7 @@ function App() {
   if (!selected) return <div className="empty-app">{notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="關閉通知">×</button></div>}<h1>TabForge 譜匠</h1><p>建立第一首可攜的文字吉他譜。</p><button className="primary" onClick={() => void createSong()}>建立曲譜</button></div>;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${focusMode && workspace === "viewer" ? "focus-mode" : ""}`}>
       <header className="topbar">
         <div className="brand"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="開啟曲庫">☰</button><img className="brand-mark" src="/brand-mark.svg" alt="匠" /><div><strong>譜匠</strong><small>TabForge</small></div></div>
         <nav className="workspace-tabs" aria-label="工作區"><button className={workspace === "library" ? "active" : ""} onClick={() => setWorkspace("library")}><span className="nav-symbol" aria-hidden="true">▤</span>曲庫</button><button className={workspace === "viewer" ? "active" : ""} onClick={() => setWorkspace("viewer")}><span className="nav-symbol" aria-hidden="true">♫</span>彈奏</button><button className={workspace === "editor" ? "active" : ""} onClick={() => setWorkspace("editor")}><span className="nav-symbol" aria-hidden="true">✎</span>製譜</button></nav>
@@ -365,8 +392,8 @@ function App() {
           {workspace === "library" ? <LibraryOverview songs={visibleSongs} lastKeys={lastKeys} onSelect={selectSong} onCreate={() => void createSong()} /> : workspace === "viewer" ? <>
             {conflictOriginId(selected) && <ConflictBanner copy={selected} original={songs.find((song) => song.id === conflictOriginId(selected))} onOpenOriginal={selectSong} onKeep={() => void keepConflictCopy(selected)} onDelete={() => void deleteConflictCopy(selected)} />}
             <SongHeader song={selected} onEdit={() => setWorkspace("editor")} onExport={() => void libraryStorage.exportSong(selected)} />
-            <ViewerToolbar metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
-            <div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} instrument={viewState.instrument} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
+            <ViewerToolbar title={selected.document.metadata.title} focusMode={focusMode} onToggleFocus={() => setFocusMode((value) => !value)} metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
+            <div className="score-container" ref={scoreRef}>{pinchZoom !== null && <div className="pinch-indicator" aria-live="polite">{Math.round(pinchZoom * 100)}%</div>}<ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} instrument={viewState.instrument} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
           </> : <>
             <div className="editor-topline"><div><button className="back-button" onClick={() => setWorkspace("viewer")}>← 完成</button><h1>{selected.document.metadata.title}</h1></div><div className="segmented"><button className={editorMode === "source" ? "active" : ""} onClick={() => setEditorMode("source")}>文字</button><button className={editorMode === "visual" ? "active" : ""} onClick={() => setEditorMode("visual")}>視覺</button></div><button className="details-toggle" onClick={() => setDetailsOpen((value) => !value)}>曲譜資料</button></div>
             <div className="chord-quickbar"><span>最近和弦</span>{(recentChords.length ? recentChords : COMMON_CHORDS.slice(0, 8)).map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}<details><summary>全部</summary><div className="chord-menu">{COMMON_CHORDS.map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}</div></details></div>
@@ -437,6 +464,7 @@ function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongR
 }
 
 function updateVisualBody(song: SongRecord, lines: string[], onChange: (source: string) => void) { let cursor = 0; const rebuilt = song.document.blocks.map((block) => block.type === "line" || block.type === "blank" ? (lines[cursor++] ?? block.raw) : block.raw); onChange(rebuilt.join("\n")); }
+function clampScale(value: number, min: number, max: number, digits = 2) { return Math.min(max, Math.max(min, Number(value.toFixed(digits)))); }
 /** File paths from the watcher and from scans can differ in Unicode normalization (macOS) and separators. */
 function samePath(a: string, b: string) { return a.normalize("NFC").replace(/\\/g, "/") === b.normalize("NFC").replace(/\\/g, "/"); }
 function loadLocalSongs() { try { const stored = localStorage.getItem("guitar-score.browser-library"); if (stored) return (JSON.parse(stored) as Array<Omit<SongRecord, "document"> & { source: string }>).map((song) => ({ ...song, document: parseChordPro(song.source) })); } catch { /* use samples */ } return SAMPLE_SONGS; }
