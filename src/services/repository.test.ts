@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { normalizeSongViewState } from "./repository";
 
 describe("normalizeSongViewState", () => {
-  it("migrates the removed name and diagram mode to diagram", () => {
-    expect(normalizeSongViewState({ displayMode: "both" }).displayMode).toBe("diagram");
+  it("migrates the old diagram display modes to the inline diagram layout", () => {
+    for (const displayMode of ["both", "diagram"]) {
+      expect(normalizeSongViewState({ displayMode })).toMatchObject({ displayMode: "name", diagramLayout: "inline" });
+    }
+    expect(normalizeSongViewState({ displayMode: "degree" })).toMatchObject({ displayMode: "degree", diagramLayout: "none" });
+    expect(normalizeSongViewState({ displayMode: "diagram", diagramLayout: "right" }).diagramLayout).toBe("right");
   });
 
   it("preserves legacy chord size and saves independent scales", () => {

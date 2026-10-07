@@ -1,6 +1,6 @@
 import { chordToDegree, keyAt, transposeChord } from "../domain/transpose";
 import { findVoicing } from "../domain/chords";
-import type { ChordDisplayMode, InlineToken, SongDocument } from "../domain/types";
+import type { ChordDisplayMode, DiagramLayout, InlineToken, SongDocument } from "../domain/types";
 import { ChordDiagram } from "./ChordDiagram";
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
   /** Capo fret: chords are drawn as the shapes to fret below the capo, so they sound in the transposed key. */
   capo?: number;
   displayMode: ChordDisplayMode;
+  diagramLayout?: DiagramLayout;
   zoom: number;
   chordScale: number;
   diagramScale: number;
@@ -16,10 +17,11 @@ interface Props {
   onChordClick?: (chord: string) => void;
 }
 
-export function ScoreRenderer({ document, transpose, capo = 0, displayMode, zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
+export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diagramLayout = "none", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
   const shift = transpose - capo;
   const key = keyAt(document.metadata.key || "C", shift);
-  return (
+  const collected = diagramLayout === "right" || diagramLayout === "bottom";
+  const sheet = (
     <article className={`score-sheet columns-${columns}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
       {document.blocks.map((block, blockIndex) => {
         if (block.type === "directive") {
@@ -38,10 +40,10 @@ export function ScoreRenderer({ document, transpose, capo = 0, displayMode, zoom
               const label = displayMode === "degree" ? chordToDegree(chord, key) : chord;
               const voicing = findVoicing(chord);
               return (
-                <span className={`chord-segment mode-${displayMode}`} key={segmentIndex}>
+                <span className={`chord-segment mode-${displayMode}${diagramLayout === "inline" ? " with-diagram" : ""}`} key={segmentIndex}>
                   <button className="inline-chord" onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
                     <span>{label}</span>
-                    {displayMode === "diagram" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
+                    {diagramLayout === "inline" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
                   </button>
                   <span className="chord-lyric">{segment.lyric || "\u00a0"}</span>
                 </span>
@@ -52,6 +54,35 @@ export function ScoreRenderer({ document, transpose, capo = 0, displayMode, zoom
       })}
     </article>
   );
+  if (!collected) return sheet;
+  return (
+    <div className={`score-body diagrams-${diagramLayout}`}>
+      {sheet}
+      <aside className="chord-collection" aria-label="本曲和弦">
+        <h3>本曲和弦</h3>
+        <div className="chord-collection-grid" style={{ "--diagram-scale": diagramScale } as React.CSSProperties}>
+          {songChords(document, shift).map((chord) => {
+            const voicing = findVoicing(chord);
+            return (
+              <button className="collected-chord" key={chord} onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
+                <span>{chord}</span>
+                {voicing ? <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} /> : <small>尚未收錄</small>}
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+/** Distinct chords of the song in order of first appearance, shifted by `semitones`. */
+export function songChords(document: SongDocument, semitones: number) {
+  const key = keyAt(document.metadata.key || "C", semitones);
+  const chords = document.blocks.flatMap((block) => block.type === "line"
+    ? block.tokens.flatMap((token) => token.type === "chord" ? [transposeChord(token.value, semitones, key)] : [])
+    : []);
+  return [...new Set(chords)];
 }
 
 export function groupInlineTokens(tokens: InlineToken[]) {

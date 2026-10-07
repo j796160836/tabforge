@@ -8,6 +8,7 @@ const DEFAULT_STATE: SongViewState = {
   chordScale: 1,
   diagramScale: 1,
   displayMode: "name",
+  diagramLayout: "none",
   columns: 1,
   autoScrollSpeed: 0,
   scrollTop: 0,
@@ -29,7 +30,7 @@ class LocalPreferencesRepository implements PreferencesRepository {
     return normalizeSongViewState(stored ? JSON.parse(stored) : fallback);
   }
   async saveSongState(songId: string, state: SongViewState) {
-    localStorage.setItem(`guitar-score.view.${songId}`, JSON.stringify(state));
+    localStorage.setItem(`guitar-score.view.${songId}`, JSON.stringify({ ...state, savedAt: Date.now() }));
   }
   async recentChords(songId: string) {
     return JSON.parse(localStorage.getItem(`guitar-score.chords.${songId}`) ?? "[]") as string[];
@@ -53,7 +54,7 @@ class SqlPreferencesRepository implements PreferencesRepository {
   }
   async saveSongState(songId: string, state: SongViewState) {
     const db = await this.dbPromise;
-    await db.execute("INSERT INTO song_state(song_id,state_json,updated_at) VALUES($1,$2,$3) ON CONFLICT(song_id) DO UPDATE SET state_json=$2,updated_at=$3", [songId, JSON.stringify(state), Date.now()]);
+    await db.execute("INSERT INTO song_state(song_id,state_json,updated_at) VALUES($1,$2,$3) ON CONFLICT(song_id) DO UPDATE SET state_json=$2,updated_at=$3", [songId, JSON.stringify({ ...state, savedAt: Date.now() }), Date.now()]);
   }
   async recentChords(songId: string) {
     const db = await this.dbPromise;
@@ -74,16 +75,20 @@ class SqlPreferencesRepository implements PreferencesRepository {
   }
 }
 
-type StoredSongViewState = Omit<Partial<SongViewState>, "displayMode"> & { displayMode?: string };
+type StoredSongViewState = Omit<Partial<SongViewState>, "displayMode" | "diagramLayout"> & { displayMode?: string; diagramLayout?: string };
 
 export function normalizeSongViewState(stored: StoredSongViewState): SongViewState {
-  const displayMode = stored.displayMode === "both"
-    ? "diagram"
-    : (["name", "diagram", "degree"].includes(stored.displayMode ?? "") ? stored.displayMode : "name");
+  // "diagram" and "both" were display modes before diagrams got their own layout setting.
+  const legacyDiagram = stored.displayMode === "diagram" || stored.displayMode === "both";
+  const displayMode = stored.displayMode === "degree" ? "degree" : "name";
+  const diagramLayout = ["none", "inline", "right", "bottom"].includes(stored.diagramLayout ?? "")
+    ? stored.diagramLayout as SongViewState["diagramLayout"]
+    : legacyDiagram ? "inline" : "none";
   return {
     ...DEFAULT_STATE,
     ...stored,
-    displayMode: displayMode as SongViewState["displayMode"],
+    displayMode,
+    diagramLayout,
     transpose: Math.round(Number(stored.transpose) || 0),
     capo: Math.min(12, Math.max(0, Math.round(Number(stored.capo) || 0))),
     zoom: Math.min(1.6, Math.max(.75, Number(stored.zoom) || 1)),

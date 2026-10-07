@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseChordPro } from "../domain/chordpro";
 import { ScoreRenderer } from "./ScoreRenderer";
 import { parseInline } from "../domain/chordpro";
-import { groupInlineTokens } from "./ScoreRenderer";
+import { groupInlineTokens, songChords } from "./ScoreRenderer";
 
 describe("groupInlineTokens", () => {
   it("pairs every chord with the lyric that follows it", () => {
@@ -32,8 +32,8 @@ describe("independent score sizes", () => {
     const props = { document: parseChordPro("{title: 練習}\n[C]歌詞"), transpose: 0, zoom: 1.5, chordScale: .8, diagramScale: 1.2, columns: 1 as const };
     const text = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "name" }));
     expect(text).toContain("--score-zoom:1.5;--chord-scale:0.8");
-    const small = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "diagram", diagramScale: .7 }));
-    const large = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "diagram" }));
+    const small = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "name", diagramLayout: "inline", diagramScale: .7 }));
+    const large = renderToStaticMarkup(createElement(ScoreRenderer, { ...props, displayMode: "name", diagramLayout: "inline" }));
     expect(large).toContain("--score-zoom:1.5;--chord-scale:0.8");
     expect(small).not.toEqual(large);
     expect(large).toContain("<span>C</span>");
@@ -60,5 +60,30 @@ describe("capo", () => {
 
   it("keeps degrees unchanged", () => {
     expect(render(0, 2, "degree")).toContain("<span>5</span>");
+  });
+});
+
+describe("diagram layouts", () => {
+  const document = parseChordPro("{key: C}\n[C]一[G]二\n[C]三[Am]四");
+  const render = (diagramLayout: "none" | "inline" | "right" | "bottom") =>
+    renderToStaticMarkup(createElement(ScoreRenderer, { document, transpose: 0, displayMode: "name", diagramLayout, zoom: 1, chordScale: 1, diagramScale: 1, columns: 1 }));
+
+  it("collects each chord once beside or below the score", () => {
+    for (const layout of ["right", "bottom"] as const) {
+      const html = render(layout);
+      expect(html).toContain(`diagrams-${layout}`);
+      expect(html.match(/class="collected-chord"/g)).toHaveLength(3);
+      expect(html).not.toContain("with-diagram");
+    }
+  });
+
+  it("draws diagrams under chord names only in the inline layout", () => {
+    expect(render("inline")).toContain("with-diagram");
+    expect(render("inline")).not.toContain("chord-collection");
+    expect(render("none")).not.toContain("chord-diagram");
+  });
+
+  it("lists collected chords after capo", () => {
+    expect(songChords(document, -2)).toEqual(["Bb", "F", "Gm"]);
   });
 });

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSongSource, parseChordPro, updateMetadata as applyMetadata } from "./domain/chordpro";
-import { ALL_KEYS, keyAt, pitchDistance } from "./domain/transpose";
+import { ALL_KEYS, keyAt } from "./domain/transpose";
 import { BUILTIN_VOICINGS, findVoicing } from "./domain/chords";
-import type { ChordDisplayMode, SongMetadata, SongRecord, SongViewState } from "./domain/types";
+import type { SongMetadata, SongRecord, SongViewState } from "./domain/types";
 import { SAMPLE_SONGS } from "./data/sample";
 import { isMobileRuntime, libraryStorage } from "./services/storage";
 import { indexSongs, preferencesRepository } from "./services/repository";
@@ -10,6 +10,7 @@ import { CodeEditor } from "./components/CodeEditor";
 import { VisualEditor } from "./components/VisualEditor";
 import { ScoreRenderer } from "./components/ScoreRenderer";
 import { ChordDiagram } from "./components/ChordDiagram";
+import { ViewerToolbar } from "./components/ViewerToolbar";
 import "./App.css";
 
 type Workspace = "library" | "viewer" | "editor";
@@ -29,7 +30,7 @@ function App() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("guitar-score.theme") as Theme) || "light");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(() => window.innerWidth > 760);
-  const [viewState, setViewState] = useState<SongViewState>({ transpose: 0, capo: 0, zoom: 1, chordScale: 1, diagramScale: 1, displayMode: "name", columns: 1, autoScrollSpeed: 16, scrollTop: 0 });
+  const [viewState, setViewState] = useState<SongViewState>({ transpose: 0, capo: 0, zoom: 1, chordScale: 1, diagramScale: 1, displayMode: "name", diagramLayout: "none", columns: 1, autoScrollSpeed: 16, scrollTop: 0 });
   const [recentChords, setRecentChords] = useState<string[]>([]);
   const [activeChord, setActiveChord] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
@@ -40,6 +41,7 @@ function App() {
   const saveTimer = useRef<number | null>(null);
   // Id of the song whose saved view state is in `viewState`; guards against saving one song's state under another.
   const loadedStateId = useRef<string | null>(null);
+  const [lastPlayed, setLastPlayed] = useState<Pick<SongViewState, "transpose" | "capo"> | null>(null);
   const [lastKeys, setLastKeys] = useState<Record<string, string>>({});
 
   const selected = songs.find((song) => song.id === selectedId) ?? songs[0];
@@ -76,6 +78,7 @@ function App() {
     void preferencesRepository.getSongState(selected.id, { capo: selected.document.metadata.capo }).then((state) => {
       if (cancelled) return;
       loadedStateId.current = selected.id;
+      setLastPlayed(state.savedAt ? { transpose: state.transpose, capo: state.capo } : null);
       setViewState(state);
     });
     void preferencesRepository.recentChords(selected.id).then(setRecentChords);
@@ -179,16 +182,6 @@ function App() {
     setRecentChords((current) => [chord, ...current.filter((item) => item !== chord)].slice(0, 10));
   }
 
-  function changeTargetKey(key: string) {
-    if (selected) setViewState((state) => ({ ...state, transpose: pitchDistance(selected.document.metadata.key, key) }));
-  }
-
-  function setCapo(capo: number) {
-    setViewState((state) => ({ ...state, capo: Math.min(12, Math.max(0, capo)) }));
-  }
-
-  const playKey = selected ? keyAt(selected.document.metadata.key, viewState.transpose) : "";
-
   if (!selected) return <div className="empty-app"><h1>TabForge 譜匠</h1><p>建立第一首可攜的文字吉他譜。</p><button className="primary" onClick={() => void createSong()}>建立曲譜</button></div>;
 
   return (
@@ -213,16 +206,8 @@ function App() {
         <main className={`main-workspace mode-${workspace}`} ref={mainRef} onClick={() => autoScrolling && setAutoScrolling(false)}>
           {workspace === "library" ? <LibraryOverview songs={visibleSongs} lastKeys={lastKeys} onSelect={selectSong} onCreate={() => void createSong()} /> : workspace === "viewer" ? <>
             <SongHeader song={selected} onEdit={() => setWorkspace("editor")} onExport={() => void libraryStorage.exportSong(selected)} />
-            <div className="viewer-tools">
-              <div className="tool-group transpose-control"><span>移調</span><button onClick={() => setViewState((state) => ({ ...state, transpose: state.transpose - 1 }))}>−</button><select value={playKey} onChange={(event) => changeTargetKey(event.target.value)}>{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</select><button onClick={() => setViewState((state) => ({ ...state, transpose: state.transpose + 1 }))}>＋</button></div>
-              <KeyPresets metadata={selected.document.metadata} playKey={playKey} onSelect={changeTargetKey} />
-              <div className="tool-group capo-control"><span>Capo</span><button aria-label="Capo 降一格" disabled={viewState.capo <= 0} onClick={() => setCapo(viewState.capo - 1)}>−</button><output aria-live="polite">{viewState.capo || "不夾"}</output><button aria-label="Capo 升一格" disabled={viewState.capo >= 12} onClick={() => setCapo(viewState.capo + 1)}>＋</button>{viewState.capo > 0 && <small className="capo-hint">實際 {playKey} 調 · 按 {keyAt(playKey, -viewState.capo)} 指型</small>}</div>
-              <label className="tool-group">顯示 <select value={viewState.displayMode} onChange={(event) => setViewState((state) => ({ ...state, displayMode: event.target.value as ChordDisplayMode }))}><option value="name">和弦名稱</option><option value="diagram">和弦圖</option><option value="degree">級數</option></select></label>
-              <div className="tool-group diagram-scale-control"><span>歌詞字級</span><button aria-label="縮小歌詞字級" disabled={viewState.zoom <= .75} onClick={() => setViewState((state) => ({ ...state, zoom: Math.max(.75, Number((state.zoom - .1).toFixed(2))) }))}>A−</button><output aria-live="polite">{Math.round(viewState.zoom * 100)}%</output><button aria-label="放大歌詞字級" disabled={viewState.zoom >= 1.6} onClick={() => setViewState((state) => ({ ...state, zoom: Math.min(1.6, Number((state.zoom + .1).toFixed(2))) }))}>A＋</button></div>
-              <div className="tool-group diagram-scale-control"><span>和弦字級</span><button aria-label="縮小和弦字級" disabled={viewState.chordScale <= .7} onClick={() => setViewState((state) => ({ ...state, chordScale: Math.max(.7, Number((state.chordScale - .1).toFixed(1))) }))}>A−</button><output aria-live="polite">{Math.round(viewState.chordScale * 100)}%</output><button aria-label="放大和弦字級" disabled={viewState.chordScale >= 1.6} onClick={() => setViewState((state) => ({ ...state, chordScale: Math.min(1.6, Number((state.chordScale + .1).toFixed(1))) }))}>A＋</button></div>
-              {viewState.displayMode === "diagram" && <div className="tool-group diagram-scale-control"><span>和弦圖大小</span><button aria-label="縮小和弦圖" onClick={() => setViewState((state) => ({ ...state, diagramScale: Math.max(.7, Number((state.diagramScale - .1).toFixed(1))) }))}>−</button><output aria-live="polite">{Math.round(viewState.diagramScale * 100)}%</output><button aria-label="放大和弦圖" onClick={() => setViewState((state) => ({ ...state, diagramScale: Math.min(1.6, Number((state.diagramScale + .1).toFixed(1))) }))}>＋</button></div>}
-              <button className={autoScrolling ? "active-button" : ""} onClick={(event) => { event.stopPropagation(); setAutoScrolling((value) => !value); }}>{autoScrolling ? "暫停捲動" : "自動捲動"}</button>
-            </div><div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
+            <ViewerToolbar metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
+            <div className="score-container"><ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
           </> : <>
             <div className="editor-topline"><div><button className="back-button" onClick={() => setWorkspace("viewer")}>← 完成</button><h1>{selected.document.metadata.title}</h1></div><div className="segmented"><button className={editorMode === "source" ? "active" : ""} onClick={() => setEditorMode("source")}>文字</button><button className={editorMode === "visual" ? "active" : ""} onClick={() => setEditorMode("visual")}>視覺</button></div><button className="details-toggle" onClick={() => setDetailsOpen((value) => !value)}>曲譜資料</button></div>
             <div className="chord-quickbar"><span>最近和弦</span>{(recentChords.length ? recentChords : COMMON_CHORDS.slice(0, 8)).map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}<details><summary>全部</summary><div className="chord-menu">{COMMON_CHORDS.map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}</div></details></div>
@@ -238,11 +223,6 @@ function App() {
 
 function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || "未分類"}</div><h1>{meta.title}</h1><p>{meta.artist || "未設定演唱者"}{meta.composer && ` · 曲：${meta.composer}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>列印</button><button onClick={onExport}>匯出</button><button className="primary" onClick={onEdit}>編輯曲譜</button></div><div className="song-facts"><span><small>原調</small>{meta.originalKey || "—"}</span><span><small>男調建議</small>{meta.maleKey || "—"}</span><span><small>女調建議</small>{meta.femaleKey || "—"}</span><span><small>譜面調</small>{meta.key || "—"}</span><span><small>拍號</small>{meta.timeSignature || "—"}</span><span><small>速度</small>{meta.tempo || "—"}</span><span><small>建議 Capo</small>{meta.capo || "—"}</span></div></header>; }
 
-function KeyPresets({ metadata, playKey, onSelect }: { metadata: SongMetadata; playKey: string; onSelect: (key: string) => void }) {
-  const presets = [["原調", metadata.originalKey], ["男調", metadata.maleKey], ["女調", metadata.femaleKey]].filter(([, key]) => key);
-  if (!presets.length) return null;
-  return <div className="tool-group key-presets"><span>快選</span>{presets.map(([label, key]) => <button key={label} className={pitchDistance(key, playKey) === 0 ? "active-button" : ""} onClick={() => onSelect(key)}>{label} {key}</button>)}</div>;
-}
 
 function MetadataPanel({ metadata, onChange, errors }: { metadata: SongMetadata; onChange: (patch: Partial<SongMetadata>) => void; errors: SongRecord["document"]["errors"] }) { const keyOptions = (empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</>; return <aside className="metadata-panel"><div className="pane-label">曲譜資料</div><label>曲名<input value={metadata.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>演唱者<input value={metadata.artist} onChange={(event) => onChange({ artist: event.target.value })} /></label><div className="field-row"><label>譜面調<select value={metadata.key} onChange={(event) => onChange({ key: event.target.value })}>{keyOptions()}</select></label><label>原調<select value={metadata.originalKey} onChange={(event) => onChange({ originalKey: event.target.value })}>{keyOptions()}</select></label></div><div className="field-row"><label>男調建議<select value={metadata.maleKey} onChange={(event) => onChange({ maleKey: event.target.value })}>{keyOptions("未設定")}</select></label><label>女調建議<select value={metadata.femaleKey} onChange={(event) => onChange({ femaleKey: event.target.value })}>{keyOptions("未設定")}</select></label></div><div className="field-row"><label>拍號<select value={metadata.timeSignature} onChange={(event) => onChange({ timeSignature: event.target.value })}><option>4/4</option><option>3/4</option><option>6/8</option><option>2/4</option></select></label><label>速度<input type="number" value={metadata.tempo ?? ""} onChange={(event) => onChange({ tempo: Number(event.target.value) || null })} /></label></div><label>建議 Capo<select value={metadata.capo} onChange={(event) => onChange({ capo: Number(event.target.value) })}>{Array.from({ length: 13 }, (_, index) => <option key={index} value={index}>{index || "不夾"}</option>)}</select></label><label>標籤<input value={metadata.tags.join(", ")} onChange={(event) => onChange({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} /></label>{errors.length > 0 && <div className="diagnostics"><strong>格式提醒</strong>{errors.map((error, index) => <p key={index}>第 {error.line} 行：{error.message}</p>)}</div>}</aside>; }
 

@@ -81,7 +81,10 @@ export interface ChordVoicing {
   builtin: boolean;
 }
 
-export type ChordDisplayMode = "name" | "diagram" | "degree";
+export type ChordDisplayMode = "name" | "degree";
+
+/** Where chord diagrams are drawn: under each chord name, or collected once beside or below the score. */
+export type DiagramLayout = "none" | "inline" | "right" | "bottom";
 
 export interface SongViewState {
   transpose: number;
@@ -90,7 +93,10 @@ export interface SongViewState {
   chordScale: number;
   diagramScale: number;
   displayMode: ChordDisplayMode;
+  diagramLayout: DiagramLayout;
   columns: 1 | 2;
   autoScrollSpeed: number;
   scrollTop: number;
+  /** Set when the state has been saved at least once, i.e. the song was played before. */
+  savedAt?: number;
 }

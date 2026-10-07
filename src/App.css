@@ -118,7 +118,7 @@ input, select { border: 1px solid var(--line); background: var(--surface); borde
 .inline-chord { grid-row: 1; justify-self: start; align-self: end; display: flex; flex-direction: column; border: 0; border-radius: 4px; background: transparent; padding: 0 2px; margin: 0; color: var(--accent-strong); line-height: 1.15; }
 .inline-chord > span { font-family: Inter, "Segoe UI", sans-serif; font-size: calc(11.7px * var(--chord-scale, 1)); font-weight: 700; white-space: nowrap; }
 .inline-chord .chord-diagram { display: block; flex: none; }
-.mode-diagram .inline-chord { align-items: flex-start; gap: 6px; }
+.with-diagram .inline-chord { align-items: flex-start; gap: 6px; }
 .score-note { border-left: 3px solid var(--sage); padding: 6px 12px; color: var(--muted); background: color-mix(in srgb, var(--sage) 8%, transparent); font-size: .75em; line-height: 1.5; }
 .score-blank { height: .65em; }
 
@@ -334,12 +334,69 @@ button:disabled { opacity: .4; cursor: default; }
   .library-overview .overview-section { padding: 16px; }
 }
 
-/* 彈奏工具：調性快選與 Capo 指型提示。 */
-.key-presets button { white-space: nowrap; }
-.capo-hint { margin-left: 6px; color: var(--accent-strong); font-size: 11px; white-space: nowrap; }
-.capo-control output { min-width: 30px; text-align: center; color: var(--text); font-weight: 700; }
 
 /* 下拉選單：自繪箭頭，避免原生箭頭在加高後偏移。 */
 :root { --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23817364' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 :root[data-theme="dark"] { --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23baaa95' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 select, .tool-group select, .filters select { appearance: none; -webkit-appearance: none; background-color: var(--surface); background-image: var(--select-arrow); background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 6px; padding-right: 28px; }
+
+/* 彈奏工具列：調性與顯示收進彈出選單。 */
+.viewer-tools { overflow: visible; flex-wrap: wrap; align-items: center; backdrop-filter: none; background: var(--bg); }
+.tool-menu { position: relative; }
+.tool-menu-trigger { display: flex; align-items: center; gap: 8px; padding: 7px 12px !important; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.tool-menu-trigger span { color: var(--muted); font-size: 11px; }
+.tool-menu-trigger strong { font-size: 12px; }
+.tool-menu-trigger i { display: block; width: 10px; height: 6px; background: var(--select-arrow) no-repeat center / contain; transition: transform .15s; }
+.tool-menu.open .tool-menu-trigger { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tool-menu.open .tool-menu-trigger i { transform: rotate(180deg); }
+.tool-menu-backdrop { position: fixed; inset: 0; z-index: 30; }
+.viewer-tools:has(.tool-menu.open) { z-index: 60; }
+.tool-menu-panel { position: absolute; z-index: 31; top: calc(100% + 8px); left: 0; width: 320px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow), 0 4px 14px rgba(0, 0, 0, .08); }
+.tool-menu-panel section { padding: 12px 0; }
+.tool-menu-panel section + section { border-top: 1px dashed var(--line); }
+.tool-menu-panel h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 12px; }
+.tool-menu-panel h4 small { color: var(--muted); font-weight: 400; font-size: 11px; }
+.tool-menu-panel button { font-size: 12px; padding: 7px 8px; }
+.key-stepper { display: grid; grid-template-columns: 40px 1fr 40px; gap: 8px; align-items: center; margin-bottom: 10px; }
+.key-stepper output { display: flex; flex-direction: column; align-items: center; font: 700 22px/1.1 Georgia, serif; color: var(--accent-strong); }
+.key-stepper output small { font: 400 10px/1.4 inherit; color: var(--muted); }
+.key-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.preset-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.preset-list button { display: flex; flex-direction: column; align-items: center; gap: 1px; border-radius: 10px; }
+.preset-list small { font-size: 10px; opacity: .75; }
+.preset-list strong { font-size: 15px; }
+.segmented-choice { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.segmented-choice button { flex: 1; border: 0; border-radius: 0; background: transparent; white-space: nowrap; }
+.segmented-choice button + button { border-left: 1px solid var(--line); }
+.menu-stepper { display: grid; grid-template-columns: 1fr 36px 52px 36px; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+.menu-stepper + .menu-stepper { margin-top: 6px; }
+.menu-stepper output { text-align: center; color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.capo-hint { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; color: var(--accent-strong); background: var(--accent-soft); font-size: 12px; }
+.auto-scroll-button { margin-left: auto; border-radius: 999px; }
+@media (max-width: 760px) {
+  .tool-menu-backdrop { background: rgba(0, 0, 0, .25); }
+  .tool-menu-panel { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 75vh; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
+}
+
+/* 和弦圖：收集於右側或下方。 */
+.score-body.diagrams-right { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: start; }
+.chord-collection { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.diagrams-right .chord-collection { position: sticky; top: 80px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.diagrams-bottom .chord-collection { margin-top: 36px; }
+.chord-collection h3 { margin: 0 0 12px; color: var(--accent); font-size: 11px; letter-spacing: .12em; }
+.chord-collection-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(calc(78px * var(--diagram-scale, 1) + 12px), 1fr)); }
+.diagrams-right .chord-collection-grid { grid-template-columns: repeat(2, auto); }
+.collected-chord { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--accent-strong); }
+.collected-chord:hover { border-color: var(--accent); }
+.collected-chord > span { font: 700 13px Inter, "Segoe UI", sans-serif; }
+.collected-chord small { padding: 18px 0; color: var(--muted); font-size: 10px; }
+@media (max-width: 1100px) {
+  .score-body.diagrams-right { display: block; }
+  .diagrams-right .chord-collection { position: static; max-height: none; margin-top: 36px; }
+  .diagrams-right .chord-collection-grid { grid-template-columns: repeat(auto-fill, minmax(calc(78px * var(--diagram-scale, 1) + 12px), 1fr)); }
+}
+@media print { .chord-collection { break-inside: avoid; } }
+
+/* 曲譜資訊：欄位變多時換行，不拆字。 */
+.song-facts { flex-wrap: wrap; row-gap: 12px; }
+.song-facts small { white-space: nowrap; }
