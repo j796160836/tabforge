@@ -1,4 +1,4 @@
-import { chordToDegree, keyAt, transposeChord } from "../domain/transpose";
+import { chordToDegree, keyAt, shapeShift, transposeChord } from "../domain/transpose";
 import { findVoicing } from "../domain/chords";
 import type { ChordDisplayMode, DiagramLayout, InlineToken, Instrument, SongDocument } from "../domain/types";
 import { ChordDiagram } from "./ChordDiagram";
@@ -6,7 +6,10 @@ import { ChordDiagram } from "./ChordDiagram";
 interface Props {
   document: SongDocument;
   transpose: number;
-  /** Capo fret: chords are drawn as the shapes to fret below the capo, so they sound in the transposed key. */
+  /**
+   * Capo fret: chords are drawn as the shapes to fret below the capo, so they sound in the transposed key.
+   * Defaults to the song's own {capo}, which shows the chords as written.
+   */
   capo?: number;
   displayMode: ChordDisplayMode;
   diagramLayout?: DiagramLayout;
@@ -18,8 +21,8 @@ interface Props {
   onChordClick?: (chord: string) => void;
 }
 
-export function ScoreRenderer({ document, transpose, capo = 0, displayMode, diagramLayout = "none", instrument = "guitar", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
-  const shift = transpose - capo;
+export function ScoreRenderer({ document, transpose, capo = document.metadata.capo, displayMode, diagramLayout = "none", instrument = "guitar", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
+  const shift = shapeShift(document.metadata.capo, transpose, capo);
   const key = keyAt(document.metadata.key || "C", shift);
   const lyricsOnly = displayMode === "lyrics";
   const layout = displayMode === "name" ? diagramLayout : "none";

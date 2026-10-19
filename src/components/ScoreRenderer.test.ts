@@ -68,6 +68,39 @@ describe("capo", () => {
   });
 });
 
+describe("song with its own capo", () => {
+  // Chords are written as G shapes for capo 1, so the song sounds in Ab.
+  const document = parseChordPro("{key: G}\n{original_key: Ab}\n{capo: 1}\n[G]歌[Em]詞[D/F#]");
+  const render = (props: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(ScoreRenderer, { document, transpose: 0, displayMode: "name", zoom: 1, chordScale: 1, diagramScale: 1, columns: 1, ...props }));
+
+  it("shows the chords as written at the song's capo", () => {
+    for (const html of [render({ capo: 1 }), render({})]) {
+      expect(html).toContain("<span>G</span>");
+      expect(html).toContain("<span>Em</span>");
+      expect(html).toContain("<span>D/F#</span>");
+      expect(html).not.toContain("<span>F#</span>");
+    }
+  });
+
+  it("shows the sounding chords without a capo", () => {
+    const html = render({ capo: 0 });
+    expect(html).toContain("<span>Ab</span>");
+    expect(html).toContain("<span>Fm</span>");
+  });
+
+  it("keeps the sounding key when the capo moves", () => {
+    expect(render({ capo: 3 })).toContain("<span>F</span>");
+    expect(render({ transpose: -1, capo: 0 })).toContain("<span>G</span>");
+  });
+
+  it("follows tuning down", () => {
+    const tunedDown = parseChordPro("{key: G}\n{capo: 11}\n{x-tune-down: 1}\n[G]歌");
+    const html = renderToStaticMarkup(createElement(ScoreRenderer, { document: tunedDown, transpose: 0, displayMode: "name", zoom: 1, chordScale: 1, diagramScale: 1, columns: 1 }));
+    expect(html).toContain("<span>G</span>");
+  });
+});
+
 describe("diagram layouts", () => {
   const document = parseChordPro("{key: C}\n[C]一[G]二\n[C]三[Am]四");
   const render = (diagramLayout: "none" | "inline" | "right" | "bottom") =>

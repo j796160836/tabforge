@@ -7,6 +7,19 @@ const PITCH: Record<string, number> = Object.fromEntries([
   ...FLATS.map((note, index) => [note, index]),
 ]);
 
+/**
+ * Key the song sounds in. Written chords are the shapes for the song's own {capo} (ChordPro convention),
+ * so they sound `songCapo` semitones above {key}; `transpose` moves that sounding key.
+ */
+export function soundingKey(key: string, songCapo: number, transpose: number): string {
+  return keyAt(key, transpose + songCapo);
+}
+
+/** Semitones from the written chords to the shapes to fret with `capo` while sounding `transpose` away from the song. */
+export function shapeShift(songCapo: number, transpose: number, capo: number): number {
+  return transpose + songCapo - capo;
+}
+
 /** Pitch class (0 = C) of a note name such as "F#" or "Bb". */
 export function notePitch(note: string): number | undefined {
   return PITCH[note];

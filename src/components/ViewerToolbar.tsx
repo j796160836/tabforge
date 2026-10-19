@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { MAX_CAPO, MIN_CAPO, capoLabel, clampCapo } from "../domain/capo";
-import { ALL_KEYS, keyAt, pitchDistance } from "../domain/transpose";
+import { ALL_KEYS, keyAt, pitchDistance, soundingKey } from "../domain/transpose";
 import type { ChordDisplayMode, DiagramLayout, Instrument, SongMetadata, SongViewState } from "../domain/types";
 
 type Menu = "key" | "display";
@@ -26,7 +26,9 @@ const DIAGRAM_LAYOUTS: Array<[DiagramLayout, string]> = [["none", "不顯示"], 
 
 export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoScrolling, onToggleAutoScroll, title, focusMode, onToggleFocus }: Props) {
   const [openMenu, setOpenMenu] = useState<Menu | null>(null);
-  const playKey = keyAt(metadata.key, viewState.transpose);
+  // Keys here are what the song sounds in; the written chords are shapes for the song's own capo.
+  const baseKey = soundingKey(metadata.key, metadata.capo, 0);
+  const playKey = soundingKey(metadata.key, metadata.capo, viewState.transpose);
   const shapeKey = keyAt(playKey, -viewState.capo);
   const lyricsOnly = viewState.displayMode === "lyrics";
   // Diagrams only accompany chord names; degrees and lyrics-only hide them.
@@ -39,7 +41,7 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
   const toggle = (menu: Menu) => setOpenMenu((current) => current === menu ? null : menu);
   const close = () => setOpenMenu(null);
   const set = (patch: Partial<SongViewState>) => onChange((state) => ({ ...state, ...patch }));
-  const setKey = (key: string) => set({ transpose: pitchDistance(metadata.key, key) });
+  const setKey = (key: string) => set({ transpose: pitchDistance(baseKey, key) });
   const setCapo = (capo: number) => set({ capo: clampCapo(capo) });
 
   const presets: Array<{ label: string; key: string; capo?: number; transpose?: number }> = [
@@ -47,14 +49,14 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
     { label: "男調", key: metadata.maleKey },
     { label: "女調", key: metadata.femaleKey },
   ].filter((preset) => preset.key);
-  if (lastPlayed) presets.push({ label: "上次彈奏", key: keyAt(metadata.key, lastPlayed.transpose), transpose: lastPlayed.transpose, capo: lastPlayed.capo });
+  if (lastPlayed) presets.push({ label: "上次彈奏", key: soundingKey(metadata.key, metadata.capo, lastPlayed.transpose), transpose: lastPlayed.transpose, capo: lastPlayed.capo });
 
   return (
     <div className="viewer-tools">
       {focusMode && <strong className="focus-title">{title}</strong>}
       <ToolMenu label="調性" summary={`${playKey} 調${viewState.capo ? ` · ${capoLabel(viewState.capo)}` : ""}`} open={openMenu === "key"} onToggle={() => toggle("key")} onClose={close}>
         <section>
-          <h4>移調<small>原譜 {metadata.key} 調</small></h4>
+          <h4>移調<small>原譜 {baseKey} 調{metadata.capo ? `（${metadata.key} 指型）` : ""}</small></h4>
           <div className="key-stepper">
             <button aria-label="降半音" onClick={() => set({ transpose: viewState.transpose - 1 })}>−</button>
             <output aria-live="polite">{playKey}<small>{viewState.transpose > 0 ? `+${viewState.transpose}` : viewState.transpose || "原譜"}</small></output>

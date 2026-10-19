@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { capoConflict, createSongSource, parseChordPro, resolveCapoConflict, updateMetadata as applyMetadata, type CapoConflict } from "./domain/chordpro";
 import { MAX_CAPO, MIN_CAPO, capoLabel } from "./domain/capo";
-import { ALL_KEYS, keyAt } from "./domain/transpose";
+import { ALL_KEYS, soundingKey } from "./domain/transpose";
 import { findVoicings } from "./domain/chords";
 import type { Instrument, SongMetadata, SongRecord, SongViewState } from "./domain/types";
 import { SAMPLE_SONGS } from "./data/sample";
@@ -136,13 +136,13 @@ function App() {
   useEffect(() => {
     if (!selected || loadedStateId.current !== selected.id) return;
     void preferencesRepository.saveSongState(selected.id, viewState);
-    setLastKeys((current) => ({ ...current, [selected.id]: keyAt(selected.document.metadata.key, viewState.transpose) }));
+    setLastKeys((current) => ({ ...current, [selected.id]: soundingKey(selected.document.metadata.key, selected.document.metadata.capo, viewState.transpose) }));
   }, [selected?.id, viewState]);
 
   useEffect(() => {
     if (workspace !== "library") return;
     let cancelled = false;
-    void Promise.all(songs.map(async (song) => [song.id, keyAt(song.document.metadata.key, (await preferencesRepository.getSongState(song.id)).transpose)] as const))
+    void Promise.all(songs.map(async (song) => [song.id, soundingKey(song.document.metadata.key, song.document.metadata.capo, (await preferencesRepository.getSongState(song.id)).transpose)] as const))
       .then((entries) => { if (!cancelled) setLastKeys(Object.fromEntries(entries)); });
     return () => { cancelled = true; };
   }, [workspace, songs]);
@@ -452,12 +452,13 @@ function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongR
     <div className="overview-heading"><div><div className="eyebrow">PERSONAL SONGBOOK</div><h1>今天想彈哪一首？</h1><p>所有曲譜都留在你的裝置與資料夾裡。</p></div><button className="primary" onClick={onCreate}>＋ 建立新曲譜</button></div>
     <section className="overview-section"><div className="section-title"><h2>最近使用</h2><span>{songs.length} 首</span></div><div className="song-card-grid">{songs.slice(0, 6).map((song) => {
       const meta = song.document.metadata;
-      const lastKey = lastKeys[song.id] ?? meta.key;
+      const baseKey = soundingKey(meta.key, meta.capo, 0);
+      const lastKey = lastKeys[song.id] ?? baseKey;
       return <button key={song.id} className="song-card" onClick={() => onSelect(song.id)}>
         <div className="card-top">{conflictOriginId(song) ? <span className="card-tag conflict-badge">衝突副本</span> : <span className="card-tag">{meta.tags[0] || "曲譜"}</span>}<span className="card-key" title="上次彈的調">{lastKey}</span></div>
         <div className="card-title"><h3>{meta.title}</h3><p>{meta.artist || "未設定演唱者"}</p></div>
         <dl className="card-keys"><div><dt>原調</dt><dd>{meta.originalKey || "—"}</dd></div><div><dt>男調</dt><dd>{meta.maleKey || "—"}</dd></div><div><dt>女調</dt><dd>{meta.femaleKey || "—"}</dd></div></dl>
-        <span className="card-meta">{meta.timeSignature} · {meta.tempo || "—"} BPM{lastKey !== meta.key && ` · 上次彈 ${lastKey} 調`}</span>
+        <span className="card-meta">{meta.timeSignature} · {meta.tempo || "—"} BPM{lastKey !== baseKey && ` · 上次彈 ${lastKey} 調`}</span>
       </button>;
     })}</div></section>
   </div>;
