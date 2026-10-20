@@ -1,0 +1,14 @@
+**
+!dist/extension.js
+!dist/webview.js
+!dist/webview.css
+!media/**
+!syntaxes/**
+!snippets/**
+!language-configuration.json
+!package.json
+!README.md
+!README.zh-TW.md
+!CHANGELOG.md
+!LICENSE
+!LICENSING.md

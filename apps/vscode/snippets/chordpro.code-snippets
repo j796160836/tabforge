@@ -1,0 +1,53 @@
+{
+  "Song header": {
+    "prefix": "song",
+    "body": [
+      "{title: ${1:曲名}}",
+      "{artist: ${2:演出者}}",
+      "{key: ${3:C}}",
+      "{original_key: ${3:C}}",
+      "{tempo: ${4:80}}",
+      "{time: ${5:4/4}}",
+      "{capo: ${6:0}}",
+      "",
+      "{start_of_verse: ${7:主歌}}",
+      "$0",
+      "{end_of_verse}"
+    ],
+    "description": "ChordPro song header with a first verse"
+  },
+  "Verse": {
+    "prefix": "verse",
+    "body": ["{start_of_verse: ${1:主歌}}", "$0", "{end_of_verse}"],
+    "description": "Verse section"
+  },
+  "Chorus": {
+    "prefix": "chorus",
+    "body": ["{start_of_chorus: ${1:副歌}}", "$0", "{end_of_chorus}"],
+    "description": "Chorus section"
+  },
+  "Bridge": {
+    "prefix": "bridge",
+    "body": ["{start_of_bridge: ${1:橋段}}", "$0", "{end_of_bridge}"],
+    "description": "Bridge section"
+  },
+  "Tab": {
+    "prefix": "tab",
+    "body": [
+      "{start_of_tab}",
+      "e|${1:-----------------}|",
+      "B|-----------------|",
+      "G|-----------------|",
+      "D|-----------------|",
+      "A|-----------------|",
+      "E|-----------------|",
+      "{end_of_tab}"
+    ],
+    "description": "Guitar tablature block"
+  },
+  "Comment": {
+    "prefix": "comment",
+    "body": ["{comment: $1}"],
+    "description": "Comment shown in the score"
+  }
+}

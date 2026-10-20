@@ -18,6 +18,19 @@
 - 桌面、平板、手機響應式版面與深色模式
 - 瀏覽器 fallback，可在未安裝 Rust 時進行前端開發
 
+## 專案結構
+
+採用 npm workspaces 的 monorepo；共用套件直接以 TypeScript 原始碼引用，不需另外建置。
+
+| 路徑 | 套件 | 內容 |
+| --- | --- | --- |
+| `packages/core` | `@tabforge/core` | ChordPro 解析、移調、Capo、和弦按法、合併與同步 |
+| `packages/viewer` | `@tabforge/viewer` | React 譜面、和弦圖、檢視工具列、和弦按法抽屜與 `viewer.css` |
+| `apps/app` | `@tabforge/app` | React + Tauri App（桌面、Android、iOS） |
+| `apps/vscode` | `tabforge` | VS Code 擴充套件：ChordPro 語言支援與即時譜面預覽 |
+
+App 以 `app-v*` tag 發佈，擴充套件以 `vscode-v*` tag 發佈，詳見 `docs/RELEASE.md`。
+
 ## 開發
 
 需要 Node.js 22.12 以上（本專案以 [`.nvmrc`](.nvmrc) 鎖定 22.17.1，可執行 `nvm use` 切換）。

@@ -1,0 +1,21 @@
+{title: 夜車}
+{artist: 個人曲庫}
+{key: G}
+{original_key: A}
+{x-male-key: G}
+{x-female-key: C}
+{tempo: 72}
+{time: 6/8}
+{capo: 2}
+{x-app-id: sample-night-train}
+{x-tags: 抒情,待完成}
+
+{start_of_verse: 主歌}
+[G]末班車穿過雨  [D/F#]燈火留在玻璃
+[Em7]沒有寄出的信  [Cadd9]還躺在口袋裡
+{end_of_verse}
+
+{start_of_chorus: 副歌}
+[C]讓夜再慢一點  [D]讓故事有終點
+[Bm7]等天亮以前  [Em7]再見你一面
+{end_of_chorus}

@@ -19,6 +19,19 @@ React 19 front end, Tauri 2 native shell, SQLite for the personal index and pref
 - Responsive desktop, tablet, and phone layouts with dark mode
 - Browser fallback, so the front end can be developed without Rust installed
 
+## Repository layout
+
+An npm workspaces monorepo; the shared packages are consumed as TypeScript source, with no build step.
+
+| Path | Package | Contents |
+| --- | --- | --- |
+| `packages/core` | `@tabforge/core` | ChordPro parsing, transposition, capo, chord voicings, merge and sync |
+| `packages/viewer` | `@tabforge/viewer` | React score viewer, chord diagrams, viewer toolbar, chord drawer and `viewer.css` |
+| `apps/app` | `@tabforge/app` | The React + Tauri app (desktop, Android, iOS) |
+| `apps/vscode` | `tabforge` | The VS Code extension: ChordPro language support and the live score preview |
+
+The app is released on `app-v*` tags and the extension on `vscode-v*` tags; see `docs/RELEASE.md`.
+
 ## Development
 
 Requires Node.js 22.12 or newer. The project pins 22.17.1 in [`.nvmrc`](.nvmrc) — run `nvm use` to switch.
@@ -27,7 +40,7 @@ Requires Node.js 22.12 or newer. The project pins 22.17.1 in [`.nvmrc`](.nvmrc) 
 npm install
 npm run dev
 npm test
-npm run build
+npm run build   # every workspace that has a build script
 ```
 
 Native Tauri development needs the Rust stable toolchain:

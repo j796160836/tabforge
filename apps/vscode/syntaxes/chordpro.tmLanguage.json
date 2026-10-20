@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ChordPro",
+  "scopeName": "source.chordpro",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#tab-section" },
+    { "include": "#section-directive" },
+    { "include": "#title-directive" },
+    { "include": "#directive" },
+    { "include": "#chord" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "^\\s*#.*$",
+      "name": "comment.line.number-sign.chordpro"
+    },
+    "tab-section": {
+      "begin": "^\\s*(\\{)\\s*(start_of_tab|sot)\\s*(?:(:)\\s*([^}]*))?(\\})",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.directive.begin.chordpro" },
+        "2": { "name": "keyword.control.section.chordpro" },
+        "3": { "name": "punctuation.separator.key-value.chordpro" },
+        "4": { "name": "entity.name.section.chordpro" },
+        "5": { "name": "punctuation.definition.directive.end.chordpro" }
+      },
+      "end": "^\\s*(\\{)\\s*(end_of_tab|eot)\\s*(\\})",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.directive.begin.chordpro" },
+        "2": { "name": "keyword.control.section.chordpro" },
+        "3": { "name": "punctuation.definition.directive.end.chordpro" }
+      },
+      "contentName": "markup.raw.block.chordpro"
+    },
+    "section-directive": {
+      "match": "^\\s*(\\{)\\s*(start_of_\\w*|end_of_\\w*|soc|eoc|sov|eov|sob|eob)\\s*(?:(:)\\s*([^}]*))?(\\})",
+      "captures": {
+        "1": { "name": "punctuation.definition.directive.begin.chordpro" },
+        "2": { "name": "keyword.control.section.chordpro" },
+        "3": { "name": "punctuation.separator.key-value.chordpro" },
+        "4": { "name": "entity.name.section.chordpro" },
+        "5": { "name": "punctuation.definition.directive.end.chordpro" }
+      }
+    },
+    "title-directive": {
+      "match": "^\\s*(\\{)\\s*(title|t|subtitle|st)\\s*(:)\\s*([^}]*)(\\})",
+      "captures": {
+        "1": { "name": "punctuation.definition.directive.begin.chordpro" },
+        "2": { "name": "keyword.other.directive.chordpro" },
+        "3": { "name": "punctuation.separator.key-value.chordpro" },
+        "4": { "name": "markup.heading.chordpro" },
+        "5": { "name": "punctuation.definition.directive.end.chordpro" }
+      }
+    },
+    "directive": {
+      "match": "^\\s*(\\{)\\s*([^}:]+?)\\s*(?:(:)\\s*([^}]*))?(\\})",
+      "captures": {
+        "1": { "name": "punctuation.definition.directive.begin.chordpro" },
+        "2": { "name": "keyword.other.directive.chordpro" },
+        "3": { "name": "punctuation.separator.key-value.chordpro" },
+        "4": { "name": "string.unquoted.directive-value.chordpro" },
+        "5": { "name": "punctuation.definition.directive.end.chordpro" }
+      }
+    },
+    "chord": {
+      "match": "(\\[)([^\\]]*)(\\])",
+      "captures": {
+        "1": { "name": "punctuation.definition.chord.begin.chordpro" },
+        "2": { "name": "entity.name.function.chord.chordpro" },
+        "3": { "name": "punctuation.definition.chord.end.chordpro" }
+      }
+    }
+  }
+}

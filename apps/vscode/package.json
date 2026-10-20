@@ -1,0 +1,203 @@
+{
+  "name": "tabforge",
+  "displayName": "TabForge 譜匠",
+  "description": "ChordPro guitar score editing and live preview: transposition, capo, chord diagrams and diagnostics.",
+  "version": "0.1.0",
+  "publisher": "j796160836",
+  "license": "AGPL-3.0-only",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "chordpro",
+    "guitar",
+    "ukulele",
+    "chords",
+    "tabs",
+    "lyrics"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:chordpro",
+    "onWebviewPanel:tabforge.preview"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "chordpro",
+        "aliases": [
+          "ChordPro",
+          "chordpro"
+        ],
+        "extensions": [
+          ".cho",
+          ".chordpro",
+          ".chopro",
+          ".crd"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./media/brand-mark.svg",
+          "dark": "./media/brand-mark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "chordpro",
+        "scopeName": "source.chordpro",
+        "path": "./syntaxes/chordpro.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "chordpro",
+        "path": "./snippets/chordpro.code-snippets"
+      }
+    ],
+    "commands": [
+      {
+        "command": "tabforge.showPreview",
+        "title": "Open Preview",
+        "category": "TabForge",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "tabforge.showPreviewToSide",
+        "title": "Open Preview to the Side",
+        "category": "TabForge",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "tabforge.newSong",
+        "title": "New Song",
+        "category": "TabForge"
+      },
+      {
+        "command": "tabforge.transposeUp",
+        "title": "Transpose Up a Semitone",
+        "category": "TabForge"
+      },
+      {
+        "command": "tabforge.transposeDown",
+        "title": "Transpose Down a Semitone",
+        "category": "TabForge"
+      },
+      {
+        "command": "tabforge.transposeToKey",
+        "title": "Transpose to Key…",
+        "category": "TabForge"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "tabforge.showPreviewToSide",
+          "when": "editorLangId == chordpro",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "tabforge.showPreview",
+          "when": "resourceLangId == chordpro",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "tabforge.transposeUp",
+          "when": "editorLangId == chordpro"
+        },
+        {
+          "command": "tabforge.transposeDown",
+          "when": "editorLangId == chordpro"
+        },
+        {
+          "command": "tabforge.transposeToKey",
+          "when": "editorLangId == chordpro"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "tabforge.showPreviewToSide",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorLangId == chordpro"
+      },
+      {
+        "command": "tabforge.showPreview",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "editorLangId == chordpro"
+      }
+    ],
+    "configuration": {
+      "title": "TabForge 譜匠",
+      "properties": {
+        "tabforge.preview.theme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "light",
+            "dark",
+            "eink"
+          ],
+          "enumDescriptions": [
+            "Follow the VS Code color theme",
+            "TabForge paper light theme",
+            "TabForge dark theme",
+            "High-contrast black on white, for e-ink displays"
+          ],
+          "default": "auto",
+          "description": "Color theme of the score preview."
+        },
+        "tabforge.preview.instrument": {
+          "type": "string",
+          "enum": [
+            "guitar",
+            "ukulele"
+          ],
+          "default": "guitar",
+          "description": "Instrument for chord diagrams in the preview and hovers, for songs not yet opened."
+        },
+        "tabforge.preview.scrollSync": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scroll the preview to the line under the cursor in the editor."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test:integration": "node esbuild.mjs && node test/integration/run.mjs",
+    "package": "npm run typecheck && node esbuild.mjs --production && cp ../../LICENSE ../../LICENSING.md . && vsce package --no-dependencies --allow-missing-repository",
+    "vscode:prepublish": "node esbuild.mjs --production"
+  },
+  "dependencies": {
+    "@tabforge/core": "*",
+    "@tabforge/viewer": "*",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "~6.0.3"
+  }
+}

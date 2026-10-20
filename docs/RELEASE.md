@@ -153,6 +153,23 @@ storeFile=/Users/<你>/tabforge-signing/tabforge-release.jks
 
 如果某個平台失敗，修好後可以在 Actions 重新執行該 job，或用 **Run workflow** 手動輸入同一個 tag 重跑。workflow 會沿用既有的 draft release，同名檔案會被覆蓋。
 
+## VS Code 擴充套件
+
+擴充套件由 `.github/workflows/release-vscode.yml` 另外發佈，與 App 的版本號各自獨立：
+
+1. 修改 `apps/vscode/package.json` 的 `version`，並在 `apps/vscode/CHANGELOG.md` 補上這一版的說明。
+2. Commit 後打 tag 並推送：
+
+   ```sh
+   git tag vscode-v0.2.0
+   git push github main vscode-v0.2.0
+   ```
+
+   tag 必須是 `vscode-v` + `apps/vscode/package.json` 的版本，不一致時 workflow 會直接失敗。
+3. workflow 會跑所有 workspace 的單元測試、打包 `.vsix`，並上傳到 draft release；確認後再按 **Publish release**。
+
+上架 Visual Studio Marketplace 尚未自動化，需要時在本機以 `npx vsce publish` 發佈。
+
 ## Secrets 一覽
 
 | Secret | 用途 |
