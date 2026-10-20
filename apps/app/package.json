@@ -23,18 +23,19 @@
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.3.4",
+    "@tabforge/core": "*",
+    "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-fs": "^2",
+    "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-sql": "^2",
-    "@tiptap/extension-placeholder": "^3.4.6",
     "@tiptap/core": "^3.4.6",
+    "@tiptap/extension-placeholder": "^3.4.6",
     "@tiptap/react": "^3.4.6",
     "@tiptap/starter-kit": "^3.4.6",
     "@uiw/react-codemirror": "^4.25.2",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-opener": "^2"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.8",

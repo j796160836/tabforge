@@ -2,8 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { BaseDirectory, exists, mkdir, readDir, readTextFile, remove, rename, stat, writeTextFile } from "@tauri-apps/plugin-fs";
-import { parseChordPro } from "../domain/chordpro";
-import type { FileRef, SongRecord } from "../domain/types";
+import { parseChordPro } from "@tabforge/core/chordpro";
+import type { FileRef, SongRecord } from "@tabforge/core/types";
 
 const MOBILE_LIBRARY_ROOT = "songs";
 const MOBILE_URI_PREFIX = "appdata://";

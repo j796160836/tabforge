@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { MAX_CAPO, MIN_CAPO, capoLabel, clampCapo } from "../domain/capo";
-import { ALL_KEYS, keyAt, pitchDistance, soundingKey } from "../domain/transpose";
-import type { ChordDisplayMode, DiagramLayout, Instrument, SongMetadata, SongViewState } from "../domain/types";
+import { MAX_CAPO, MIN_CAPO, capoLabel, clampCapo } from "@tabforge/core/capo";
+import { ALL_KEYS, keyAt, pitchDistance, soundingKey } from "@tabforge/core/transpose";
+import type { ChordDisplayMode, DiagramLayout, Instrument, SongMetadata, SongViewState } from "@tabforge/core/types";
 
 type Menu = "key" | "display";
 type UpdateState = (update: (state: SongViewState) => SongViewState) => void;

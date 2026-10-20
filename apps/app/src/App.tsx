@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { capoConflict, createSongSource, parseChordPro, resolveCapoConflict, updateMetadata as applyMetadata, type CapoConflict } from "./domain/chordpro";
-import { MAX_CAPO, MIN_CAPO, capoLabel } from "./domain/capo";
-import { ALL_KEYS, soundingKey } from "./domain/transpose";
-import { findVoicings } from "./domain/chords";
-import type { Instrument, SongMetadata, SongRecord, SongViewState } from "./domain/types";
+import { capoConflict, createSongSource, parseChordPro, resolveCapoConflict, updateMetadata as applyMetadata, type CapoConflict } from "@tabforge/core/chordpro";
+import { MAX_CAPO, MIN_CAPO, capoLabel } from "@tabforge/core/capo";
+import { ALL_KEYS, soundingKey } from "@tabforge/core/transpose";
+import { findVoicings } from "@tabforge/core/chords";
+import type { Instrument, SongMetadata, SongRecord, SongViewState } from "@tabforge/core/types";
 import { SAMPLE_SONGS } from "./data/sample";
 import { isMobileRuntime, libraryStorage } from "./services/storage";
 import { indexSongs, preferencesRepository } from "./services/repository";
@@ -13,7 +13,7 @@ import { ScoreRenderer } from "./components/ScoreRenderer";
 import { ChordDiagram } from "./components/ChordDiagram";
 import { ViewerToolbar } from "./components/ViewerToolbar";
 import { usePinchZoom } from "./hooks/usePinchZoom";
-import { asConflictCopy, asOriginal, conflictLabel, conflictOriginId, dedupeSongIds, reconcile } from "./domain/sync";
+import { asConflictCopy, asOriginal, conflictLabel, conflictOriginId, dedupeSongIds, reconcile } from "@tabforge/core/sync";
 import "./App.css";
 
 type Workspace = "library" | "viewer" | "editor";

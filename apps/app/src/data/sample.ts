@@ -1,5 +1,5 @@
-import { parseChordPro } from "../domain/chordpro";
-import type { SongRecord } from "../domain/types";
+import { parseChordPro } from "@tabforge/core/chordpro";
+import type { SongRecord } from "@tabforge/core/types";
 
 const SOURCES = [
 `{title: 海岸線練習曲}

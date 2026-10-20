@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseChordPro } from "./domain/chordpro";
-import type { FileRef, SongRecord } from "./domain/types";
+import { parseChordPro } from "@tabforge/core/chordpro";
+import type { FileRef, SongRecord } from "@tabforge/core/types";
 
 // An in-memory song folder standing in for the Tauri file system, with a watcher we can trigger.
 const disk = vi.hoisted(() => ({ files: new Map<string, string>(), watcher: null as ((paths: string[]) => void) | null }));

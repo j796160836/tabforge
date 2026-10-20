@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { clampCapo } from "../domain/capo";
-import type { SongRecord, SongViewState } from "../domain/types";
+import { clampCapo } from "@tabforge/core/capo";
+import type { SongRecord, SongViewState } from "@tabforge/core/types";
 
 const DEFAULT_STATE: SongViewState = {
   transpose: 0,

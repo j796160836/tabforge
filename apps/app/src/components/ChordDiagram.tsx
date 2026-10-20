@@ -1,4 +1,4 @@
-import type { ChordVoicing } from "../domain/types";
+import type { ChordVoicing } from "@tabforge/core/types";
 
 interface Props { voicing: ChordVoicing; compact?: boolean; scale?: number; showTitle?: boolean; }
 

@@ -3,7 +3,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Node } from "@tiptap/core";
 import { useEffect, useRef } from "react";
-import type { SongDocument } from "../domain/types";
+import type { SongDocument } from "@tabforge/core/types";
 
 interface Props { document: SongDocument; onBodyChange: (lines: string[]) => void; }
 

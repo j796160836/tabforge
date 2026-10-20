@@ -1,6 +1,6 @@
-import { chordToDegree, keyAt, shapeShift, transposeChord } from "../domain/transpose";
-import { findVoicing } from "../domain/chords";
-import type { ChordDisplayMode, DiagramLayout, InlineToken, Instrument, SongDocument } from "../domain/types";
+import { chordToDegree, keyAt, shapeShift, transposeChord } from "@tabforge/core/transpose";
+import { findVoicing } from "@tabforge/core/chords";
+import type { ChordDisplayMode, DiagramLayout, InlineToken, Instrument, SongDocument } from "@tabforge/core/types";
 import { ChordDiagram } from "./ChordDiagram";
 
 interface Props {

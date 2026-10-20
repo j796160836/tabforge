@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parseChordPro } from "../domain/chordpro";
+import { parseChordPro } from "@tabforge/core/chordpro";
 import { ScoreRenderer } from "./ScoreRenderer";
-import { parseInline } from "../domain/chordpro";
+import { parseInline } from "@tabforge/core/chordpro";
 import { groupInlineTokens, songChords } from "./ScoreRenderer";
 
 describe("groupInlineTokens", () => {
