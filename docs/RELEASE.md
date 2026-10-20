@@ -1,6 +1,6 @@
 # 發佈流程（GitHub Actions）
 
-`.github/workflows/release.yml` 會在推送 `v*` tag 時，建置各平台安裝檔並上傳到一個 **draft release**：
+`.github/workflows/release.yml` 會在推送 `app-v*` tag 時，建置各平台安裝檔並上傳到一個 **draft release**：
 
 | 平台 | 產物 | 簽章 |
 |---|---|---|
@@ -125,7 +125,7 @@ gh secret set ANDROID_KEY_ALIAS --repo <你的帳號>/tabforge --body "tabforge"
 
 ### 本機簽章建置（選用）
 
-在 `src-tauri/gen/android/keystore.properties` 建立以下內容（這個檔案已被 gitignore）：
+在 `apps/app/src-tauri/gen/android/keystore.properties` 建立以下內容（這個檔案已被 gitignore）：
 
 ```properties
 keyAlias=tabforge
@@ -138,17 +138,17 @@ storeFile=/Users/<你>/tabforge-signing/tabforge-release.jks
 ## 3. 發一個版本
 
 1. 這三個檔案的版本號要同步改成新版本：
-   - `src-tauri/tauri.conf.json` 的 `version`（workflow 檢查的是這個）
-   - `src-tauri/Cargo.toml`
-   - `package.json`
+   - `apps/app/src-tauri/tauri.conf.json` 的 `version`（workflow 檢查的是這個）
+   - `apps/app/src-tauri/Cargo.toml`
+   - `apps/app/package.json`
 2. Commit 後打 tag 並推送：
 
    ```sh
-   git tag v0.2.0
-   git push github main v0.2.0
+   git tag app-v0.2.0
+   git push github main app-v0.2.0
    ```
 
-   tag 必須是 `v` + `tauri.conf.json` 的版本，不一致時 workflow 會直接失敗。
+   tag 必須是 `app-v` + `tauri.conf.json` 的版本，不一致時 workflow 會直接失敗。
 3. 到 GitHub 的 **Actions** 分頁看進度，全部完成後到 **Releases** 找到 draft，確認檔案、補上 release notes，再按 **Publish release**。
 
 如果某個平台失敗，修好後可以在 Actions 重新執行該 job，或用 **Run workflow** 手動輸入同一個 tag 重跑。workflow 會沿用既有的 draft release，同名檔案會被覆蓋。

@@ -1,7 +1,8 @@
-# Builds TabForge for every platform and attaches the bundles to a draft GitHub release.
+# Builds the TabForge app for every platform and attaches the bundles to a draft GitHub release.
 #
-# Trigger: push a tag matching v* (must equal "v" + version in src-tauri/tauri.conf.json),
+# Trigger: push a tag matching app-v* (must equal "app-v" + version in apps/app/src-tauri/tauri.conf.json),
 # or run manually from the Actions tab with an existing/new tag name.
+# The VS Code extension is released separately on vscode-v* tags (release-vscode.yml).
 #
 # Signing is optional per platform; a platform whose secrets are missing still builds unsigned.
 # iOS is not built here. Setup steps for the secrets: docs/RELEASE.md
@@ -10,15 +11,15 @@
 #            APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY (the cert's common name)
 #   Android  ANDROID_KEYSTORE (base64 .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
 
-name: Release
+name: Release app
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["app-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. app-v0.1.0)"
         required: true
 
 permissions:
@@ -42,9 +43,9 @@ jobs:
 
       - name: Check tag matches app version
         run: |
-          version=$(jq -r .version src-tauri/tauri.conf.json)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::Tag $TAG does not match tauri.conf.json version v$version"
+          version=$(jq -r .version apps/app/src-tauri/tauri.conf.json)
+          if [ "$TAG" != "app-v$version" ]; then
+            echo "::error::Tag $TAG does not match tauri.conf.json version app-v$version"
             exit 1
           fi
 
@@ -96,7 +97,7 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: apps/app/src-tauri -> target
 
       - run: npm ci
 
@@ -132,6 +133,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          projectPath: apps/app
+          tauriScript: npm run tauri
           args: ${{ matrix.args }}
 
   android:
@@ -163,7 +166,7 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: apps/app/src-tauri -> target
 
       - run: npm ci
 
@@ -182,7 +185,7 @@ jobs:
             echo "keyAlias=$ANDROID_KEY_ALIAS"
             echo "password=$ANDROID_KEYSTORE_PASSWORD"
             echo "storeFile=$RUNNER_TEMP/release.jks"
-          } > src-tauri/gen/android/keystore.properties
+          } > apps/app/src-tauri/gen/android/keystore.properties
 
       - run: npm run tauri android build -- --apk --aab
 
@@ -190,8 +193,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          out=src-tauri/gen/android/app/build/outputs
-          version=${TAG#v}
+          out=apps/app/src-tauri/gen/android/app/build/outputs
+          version=${TAG#app-v}
           mkdir -p upload
           apk=$(find "$out/apk/universal/release" -name '*.apk' | head -n1)
           suffix=$([[ "$apk" == *unsigned* ]] && echo "-unsigned" || echo "")
