@@ -31,20 +31,20 @@ export function ScoreRenderer({ document, transpose, capo = document.metadata.ca
     <article className={`score-sheet columns-${columns}${lyricsOnly ? " lyrics-mode" : ""}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
       {document.blocks.map((block, blockIndex) => {
         if (block.type === "directive") {
-          if (block.name === "comment") return <p className="score-note" key={blockIndex}>{block.value}</p>;
+          if (block.name === "comment") return <p className="score-note" key={blockIndex} data-line={blockIndex}>{block.value}</p>;
           return null;
         }
-        if (block.type === "comment") return <p className="score-note" key={blockIndex}>{block.value}</p>;
+        if (block.type === "comment") return <p className="score-note" key={blockIndex} data-line={blockIndex}>{block.value}</p>;
         if (block.type === "blank") return <div className="score-blank" key={blockIndex} aria-hidden="true" />;
-        if (block.type === "section-start") return <h3 className="section-heading" key={blockIndex}>{block.label || sectionLabel(block.kind)}</h3>;
+        if (block.type === "section-start") return <h3 className="section-heading" key={blockIndex} data-line={blockIndex}>{block.label || sectionLabel(block.kind)}</h3>;
         if (block.type === "section-end") return null;
         if (lyricsOnly) {
           const lyric = block.tokens.map((token) => token.type === "text" ? token.value : "").join("");
           // Chord-only lines (intros, interludes) have nothing left to show.
-          return lyric.trim() ? <p className="lyric-line lyrics-only" key={blockIndex}>{lyric}</p> : null;
+          return lyric.trim() ? <p className="lyric-line lyrics-only" key={blockIndex} data-line={blockIndex}>{lyric}</p> : null;
         }
         return (
-          <div className="lyric-line" key={blockIndex}>
+          <div className="lyric-line" key={blockIndex} data-line={blockIndex}>
             {groupInlineTokens(block.tokens).map((segment, segmentIndex) => {
               if (!segment.chord) return <span className="chord-segment plain" key={segmentIndex}><span className="chord-spacer" aria-hidden="true" /><span className="chord-lyric">{segment.lyric || "\u00a0"}</span></span>;
               const chord = transposeChord(segment.chord, shift, key);
