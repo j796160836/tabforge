@@ -40,3 +40,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Don't strip host proc-macros: stripping can misalign the dylib's string table,
+# and dyld on macOS 27 refuses to load it ("mis-aligned LINKEDIT string pool").
+[profile.release.build-override]
+strip = false
