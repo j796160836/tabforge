@@ -31,6 +31,18 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "fileAssociations": [
+      {
+        "ext": ["cho", "chordpro", "crd"],
+        "name": "ChordPro 曲譜",
+        "description": "ChordPro 吉他譜",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "text/x-chordpro",
+        "exportedType": { "identifier": "com.johnny.tabforge.chordpro", "conformsTo": ["public.plain-text"] },
+        "androidIntentActionFilters": ["view"]
+      }
+    ],
     "windows": {
       "wix": {
         "language": "zh-TW"

@@ -3,7 +3,9 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Node } from "@tiptap/core";
 import { useEffect, useRef } from "react";
+import { t } from "@tabforge/core/i18n";
 import type { SongDocument } from "@tabforge/core/types";
+import { tx } from "@tabforge/viewer/i18n";
 
 interface Props { document: SongDocument; onBodyChange: (lines: string[]) => void; }
 
@@ -22,9 +24,9 @@ function escapeHtml(value: string) {
 export function VisualEditor({ document, onBodyChange }: Props) {
   const internal = useRef(false);
   const editor = useEditor({
-    extensions: [StarterKit, ChordNode, Placeholder.configure({ placeholder: "輸入歌詞；和弦請使用 [C] 格式" })],
+    extensions: [StarterKit, ChordNode, Placeholder.configure({ placeholder: () => t("editor.visualPlaceholder") })],
     content: linesToHtml(bodyLines(document)),
-    editorProps: { attributes: { class: "visual-editor-surface", "aria-label": "視覺曲譜編輯器" } },
+    editorProps: { attributes: { class: "visual-editor-surface", "aria-label": t("editor.visualLabel") } },
     onUpdate: ({ editor }) => {
       if (internal.current) return;
       const container = documentFromHtml(editor.getHTML());
@@ -42,7 +44,7 @@ export function VisualEditor({ document, onBodyChange }: Props) {
     }
   }, [document.source, editor]);
 
-  return <div className="visual-editor"><div className="visual-editor-hint">提示：視覺模式保留 ChordPro 的 <code>[和弦]</code> 標記，切回文字模式可精準調整位置。</div><EditorContent editor={editor} /></div>;
+  return <div className="visual-editor"><div className="visual-editor-hint">{tx("editor.visualHint", { token: <code>{t("editor.chordToken")}</code> })}</div><EditorContent editor={editor} /></div>;
 }
 
 function documentFromHtml(html: string) {

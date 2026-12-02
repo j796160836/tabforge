@@ -1,5 +1,6 @@
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
+import { t } from "@tabforge/core/i18n";
 
 interface Props { value: string; onChange: (value: string) => void; dark: boolean; }
 
@@ -13,7 +14,7 @@ export function CodeEditor({ value, onChange, dark }: Props) {
       extensions={[markdown()]}
       onChange={onChange}
       basicSetup={{ lineNumbers: true, bracketMatching: true, highlightActiveLine: true, foldGutter: false }}
-      aria-label="ChordPro 原始碼編輯器"
+      aria-label={t("editor.sourceLabel")}
     />
   );
 }

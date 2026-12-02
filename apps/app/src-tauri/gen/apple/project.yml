@@ -58,6 +58,19 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ChordPro 曲譜
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.johnny.tabforge.chordpro]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.johnny.tabforge.chordpro
+            UTTypeDescription: ChordPro 曲譜
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [cho, chordpro, crd]
+              public.mime-type: [text/x-chordpro]
     entitlements:
       path: tabforge_iOS/tabforge_iOS.entitlements
     scheme:

@@ -4,7 +4,7 @@ import { MAX_CAPO, MIN_CAPO, capoLabel } from "@tabforge/core/capo";
 import { ALL_KEYS, soundingKey } from "@tabforge/core/transpose";
 import type { SongMetadata, SongRecord, SongViewState } from "@tabforge/core/types";
 import { SAMPLE_SONGS } from "./data/sample";
-import { isMobileRuntime, libraryStorage } from "./services/storage";
+import { fileRefForUri, isMobileRuntime, libraryStorage } from "./services/storage";
 import { indexSongs, preferencesRepository } from "./services/repository";
 import { CodeEditor } from "./components/CodeEditor";
 import { VisualEditor } from "./components/VisualEditor";
@@ -12,6 +12,9 @@ import { ChordDrawer } from "@tabforge/viewer/ChordDrawer";
 import { ScoreRenderer } from "@tabforge/viewer/ScoreRenderer";
 import { ViewerToolbar } from "@tabforge/viewer/ViewerToolbar";
 import { usePinchZoom } from "./hooks/usePinchZoom";
+import { LOCALES, isRtl, t } from "@tabforge/core/i18n";
+import { tx, useLocale } from "@tabforge/viewer/i18n";
+import { applyLocale, describeError, loadLocalePreference, resolveLocale, saveLocalePreference, type LocalePreference } from "./i18n";
 import { asConflictCopy, asOriginal, conflictLabel, conflictOriginId, dedupeSongIds, reconcile } from "@tabforge/core/sync";
 import "@tabforge/viewer/viewer.css";
 import "./App.css";
@@ -21,15 +24,17 @@ type EditorMode = "source" | "visual";
 type Theme = "light" | "eink" | "dark";
 
 // Toggle order and labels; the button shows the current theme.
-const THEMES: Record<Theme, { next: Theme; icon: string; label: string; color: string }> = {
-  light: { next: "eink", icon: "☀", label: "淺色模式", color: "#ede7dc" },
-  eink: { next: "dark", icon: "E", label: "電子紙模式", color: "#ffffff" },
-  dark: { next: "light", icon: "☾", label: "深色模式", color: "#0e0c0a" },
+const THEMES: Record<Theme, { next: Theme; icon: string; label: "theme.light" | "theme.eink" | "theme.dark"; color: string }> = {
+  light: { next: "eink", icon: "☀", label: "theme.light", color: "#ede7dc" },
+  eink: { next: "dark", icon: "E", label: "theme.eink", color: "#ffffff" },
+  dark: { next: "light", icon: "☾", label: "theme.dark", color: "#0e0c0a" },
 };
 
 const COMMON_CHORDS = ["C", "Cm", "C7", "D", "Dm", "D7", "E", "Em", "E7", "F", "Fm", "G", "G7", "A", "Am", "A7", "Bm", "Bm7", "Em7"];
 
 function App() {
+  const locale = useLocale();
+  const [localePreference, setLocalePreference] = useState<LocalePreference>(loadLocalePreference);
   const [songs, setSongs] = useState<SongRecord[]>(() => loadLocalSongs());
   const [selectedId, setSelectedId] = useState(songs[0]?.id ?? "");
   const [workspace, setWorkspace] = useState<Workspace>("viewer");
@@ -68,6 +73,14 @@ function App() {
   selectedIdRef.current = selectedId;
   const syncFileRef = useRef<(path: string) => Promise<void>>(async () => {});
   const [libraryRoot, setLibraryRoot] = useState(() => localStorage.getItem("guitar-score.library-root"));
+  const [libraryName, setLibraryName] = useState(() => libraryStorage.libraryName());
+  // Songs from the in-app library to offer copying into a folder that was just bound (mobile).
+  const [deviceSongs, setDeviceSongs] = useState<SongRecord[]>([]);
+  // Files handed over by "Open with" / double-click, waiting for the user to choose what to do.
+  const [openedFiles, setOpenedFiles] = useState<SongRecord[]>([]);
+  const [canImportOpened, setCanImportOpened] = useState(true);
+  // Songs opened in place from outside the library; they stay listed only for this session.
+  const openedOnly = useRef(new Set<string>());
 
   const selected = songs.find((song) => song.id === selectedId) ?? songs[0];
   const tags = useMemo(() => [...new Set(songs.flatMap((song) => song.document.metadata.tags))], [songs]);
@@ -77,8 +90,13 @@ function App() {
       const meta = song.document.metadata;
       const match = !needle || [meta.title, meta.artist, meta.composer, meta.tags.join(" "), song.document.source].join(" ").toLowerCase().includes(needle);
       return match && (!tagFilter || meta.tags.includes(tagFilter));
-    }).sort((a, b) => sort === "title" ? a.document.metadata.title.localeCompare(b.document.metadata.title, "zh-Hant") : sort === "modified" ? b.modifiedAt - a.modifiedAt : b.lastOpenedAt - a.lastOpenedAt);
-  }, [songs, query, tagFilter, sort]);
+    }).sort((a, b) => sort === "title" ? a.document.metadata.title.localeCompare(b.document.metadata.title, locale) : sort === "modified" ? b.modifiedAt - a.modifiedAt : b.lastOpenedAt - a.lastOpenedAt);
+  }, [songs, query, tagFilter, sort, locale]);
+
+  useEffect(() => {
+    saveLocalePreference(localePreference);
+    applyLocale(resolveLocale(localePreference));
+  }, [localePreference]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -89,13 +107,33 @@ function App() {
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return;
     void isMobileRuntime().then(setNativeMobile);
-    void libraryStorage.scanLibrary().then((scanned) => {
-      if (!scanned.length) return;
-      const loaded = dedupeSongIds(scanned);
-      setSongs(loaded);
-      void indexSongs(loaded);
-      setSelectedId((current) => loaded.some((song) => song.id === current) ? current : loaded[0].id);
-    }).catch(() => setNotice("無法重新開啟上次的曲譜資料夾，請重新選擇。"));
+    void loadLibrary().catch(async (error) => {
+      if (!String(error).includes("FOLDER_LOST")) { setNotice(t("notice.reopenFailed")); return; }
+      // The bound folder is gone or no longer permitted; storage fell back to the in-app library.
+      setNotice(t("notice.folderLost"));
+      setLibraryRoot(localStorage.getItem("guitar-score.library-root"));
+      setLibraryName(null);
+      await loadLibrary().catch(() => {});
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!window.__TAURI_INTERNALS__) return;
+    let stop = () => {};
+    let cancelled = false;
+    const collect = async () => {
+      const opened = await libraryStorage.takeOpenedFiles().catch(() => []);
+      // A file that already is a library song (double-clicked inside the folder) just opens.
+      const known = opened.find((file) => songsRef.current.some((song) => samePath(song.fileRef.uri, file.fileRef.uri)));
+      if (known) selectSong(songsRef.current.find((song) => samePath(song.fileRef.uri, known.fileRef.uri))!.id);
+      const files = opened.filter((file) => !songsRef.current.some((song) => samePath(song.fileRef.uri, file.fileRef.uri)));
+      if (!files.length) return;
+      setCanImportOpened(await libraryStorage.hasLibrary());
+      setOpenedFiles((current) => [...current, ...files.filter((file) => !current.some((queued) => samePath(queued.fileRef.uri, file.fileRef.uri)))]);
+    };
+    void collect();
+    void libraryStorage.onFilesOpened(() => void collect()).then((unlisten) => { if (cancelled) unlisten(); else stop = unlisten; });
+    return () => { cancelled = true; stop(); };
   }, []);
 
   useEffect(() => {
@@ -115,7 +153,7 @@ function App() {
         for (const path of batch) queue = queue.then(() => syncFileRef.current(path)).catch(() => {});
       }, 400);
     }).then((unwatch) => { if (cancelled) unwatch(); else stop = unwatch; })
-      .catch(() => setNotice("無法監看曲譜資料夾，其他裝置的修改需重新開啟 App 才會出現。"));
+      .catch(() => setNotice(t("notice.watchFailed")));
     return () => { cancelled = true; window.clearTimeout(timer); stop(); };
   }, [libraryRoot]);
 
@@ -220,7 +258,7 @@ function App() {
       }
       await preferencesRepository.saveDraft(record.id, source, String(error));
       setSaveState("error");
-      setNotice("儲存失敗，已保留復原草稿。");
+      setNotice(t("notice.saveFailed"));
     }
   }
 
@@ -228,10 +266,21 @@ function App() {
     setSongs((current) => current.map((song) => song.id === id ? { ...song, ...patch } : song));
   }
 
+  /** Scans the current library and shows it; keeps songs opened in place from outside it. */
+  async function loadLibrary() {
+    const scanned = await libraryStorage.scanLibrary();
+    if (!scanned.length) return;
+    const extra = songsRef.current.filter((song) => openedOnly.current.has(song.id));
+    const loaded = dedupeSongIds([...scanned, ...extra]);
+    setSongs(loaded);
+    void indexSongs(scanned);
+    setSelectedId((current) => loaded.some((song) => song.id === current) ? current : loaded[0].id);
+  }
+
   /** Brings one song in line with its file after another app, device or sync tool changed it. */
   async function syncFile(path: string) {
     const record = songsRef.current.find((song) => samePath(song.fileRef.uri, path));
-    const disk = await libraryStorage.readSongFile(record?.fileRef ?? { scheme: "path", uri: path, displayName: path.split(/[\\/]/).pop() ?? path });
+    const disk = await libraryStorage.readSongFile(record?.fileRef ?? fileRefForUri(path));
     if (!record) {
       if (!disk) return;
       setSongs((current) => current.some((song) => samePath(song.fileRef.uri, path)) ? current : dedupeSongIds([disk, ...current]));
@@ -253,13 +302,13 @@ function App() {
         patchSong(record.id, takeDisk(disk!));
         external(disk!);
         void indexSongs([disk!]);
-        if (record.id === selectedIdRef.current) setNotice(`「${title}」已由其他裝置或程式更新。`);
+        if (record.id === selectedIdRef.current) setNotice(t("notice.reloaded", { title }));
         return;
       case "merged": {
         const merged = { ...record, document: parseChordPro(decision.source, record.document.revision + 1), contentHash: disk!.contentHash, baseSource: disk!.document.source };
         setSongs((current) => current.map((song) => song.id === record.id ? merged : song));
         external(disk!);
-        setNotice(`「${title}」在其他裝置也有修改，已自動合併。`);
+        setNotice(t("notice.merged", { title }));
         await persistRecord(merged);
         return;
       }
@@ -270,17 +319,17 @@ function App() {
         external(disk!);
         void indexSongs([disk!, copy]);
         setSaveState("saved");
-        setNotice(`「${title}」在其他裝置改到同一段。已保留其他裝置的版本，你的修改另存為衝突副本。`);
+        setNotice(t("notice.conflict", { title }));
         return;
       }
       case "deleted":
         setSongs((current) => current.filter((song) => song.id !== record.id));
         void preferencesRepository.recordSync(record.id, { fileUri: record.fileRef.uri, baseSource: "", baseHash: "", origin: "external", deleted: true });
         if (record.id === selectedIdRef.current) setSelectedId(songsRef.current.find((song) => song.id !== record.id)?.id ?? "");
-        setNotice(`「${title}」已在其他裝置或程式中刪除。`);
+        setNotice(t("notice.deleted", { title }));
         return;
       case "restore":
-        setNotice(`「${title}」已在其他地方被刪除，但你還有未儲存的修改，已重新建立檔案。`);
+        setNotice(t("notice.restored", { title }));
         await persistRecord({ ...record, contentHash: undefined });
         return;
     }
@@ -292,13 +341,13 @@ function App() {
   async function keepConflictCopy(copy: SongRecord) {
     const originId = conflictOriginId(copy);
     const original = songsRef.current.find((song) => song.id === originId);
-    if (!originId || !original) { setNotice("找不到原曲，可能已被刪除。"); return; }
+    if (!originId || !original) { setNotice(t("notice.originalMissing")); return; }
     const updated = { ...original, document: parseChordPro(asOriginal(copy.document.source, originId), original.document.revision + 1), modifiedAt: Date.now() };
     setSongs((current) => current.filter((song) => song.id !== copy.id).map((song) => song.id === original.id ? updated : song));
     setSelectedId(original.id);
     await persistRecord(updated);
     await discardFile(copy);
-    setNotice(`已用衝突副本取代「${original.document.metadata.title}」。`);
+    setNotice(t("notice.replacedWithCopy", { title: original.document.metadata.title }));
   }
 
   async function deleteConflictCopy(copy: SongRecord) {
@@ -306,12 +355,12 @@ function App() {
     setSongs((current) => current.filter((song) => song.id !== copy.id));
     setSelectedId(songsRef.current.find((song) => song.id === originId)?.id ?? songsRef.current.find((song) => song.id !== copy.id)?.id ?? "");
     await discardFile(copy);
-    setNotice("已刪除衝突副本。");
+    setNotice(t("notice.copyDeleted"));
   }
 
   async function discardFile(record: SongRecord) {
     try { await libraryStorage.deleteSong(record.fileRef); }
-    catch (error) { setNotice(`無法刪除檔案：${String(error)}`); }
+    catch (error) { setNotice(t("notice.deleteFileFailed", { error: describeError(error) })); }
     saveLocalSongs(songsRef.current.filter((song) => song.id !== record.id));
   }
 
@@ -325,11 +374,11 @@ function App() {
   async function createSong() {
     const source = createSongSource();
     let record: SongRecord;
-    try { record = await libraryStorage.createSong(source, "未命名曲譜"); }
+    try { record = await libraryStorage.createSong(source, t("song.untitled")); }
     catch {
       const document = parseChordPro(source);
-      record = { id: document.metadata.appId, fileRef: { scheme: "memory", uri: document.metadata.appId, displayName: "未命名曲譜.cho" }, document, modifiedAt: Date.now(), lastOpenedAt: Date.now(), favorite: false };
-      setNotice("尚未設定曲譜資料夾；目前先保存為 App 內草稿，可稍後匯出。");
+      record = { id: document.metadata.appId, fileRef: { scheme: "memory", uri: document.metadata.appId, displayName: `${t("song.untitled")}.cho` }, document, modifiedAt: Date.now(), lastOpenedAt: Date.now(), favorite: false };
+      setNotice(t("notice.draftOnly"));
     }
     setSongs((current) => [record, ...current]);
     setSelectedId(record.id);
@@ -338,12 +387,82 @@ function App() {
   }
 
   async function chooseLibrary() {
-    const root = await libraryStorage.chooseLibraryRoot();
+    const fromDevice = nativeMobile && !libraryName;
+    let root: string | null;
+    try { root = await libraryStorage.chooseLibraryRoot(); }
+    catch (error) { setNotice(t("notice.bindFailed", { error: describeError(error) })); return; }
     if (!root) return;
     setLibraryRoot(root);
-    const loaded = dedupeSongIds(await libraryStorage.scanLibrary(root));
-    if (loaded.length) { setSongs(loaded); setSelectedId(loaded[0].id); void indexSongs(loaded); setNotice(`已載入 ${loaded.length} 首曲譜`); }
-    else setNotice("資料夾已設定；目前沒有可辨識的曲譜檔。");
+    setLibraryName(libraryStorage.libraryName());
+    let loaded: SongRecord[];
+    try { loaded = dedupeSongIds(await libraryStorage.scanLibrary(root)); }
+    catch (error) { setNotice(t("notice.readFolderFailed", { error: describeError(error) })); return; }
+    showLibrary(loaded);
+    if (fromDevice) {
+      // Offer to bring the in-app songs along; ones already in the folder (same x-app-id) are skipped.
+      const known = new Set(loaded.map((song) => song.id));
+      const pending = (await libraryStorage.scanDeviceLibrary()).filter((song) => !known.has(song.id));
+      if (pending.length) setDeviceSongs(pending);
+    }
+  }
+
+  function showLibrary(loaded: SongRecord[]) {
+    openedOnly.current.clear();
+    // Desktop keeps showing the current songs for an empty folder; a mobile folder replaces the
+    // in-app library, so its (possibly empty) contents are what the list must show.
+    if (loaded.length || nativeMobile) setSongs(loaded);
+    if (loaded.length) { setSelectedId(loaded[0].id); void indexSongs(loaded); setNotice(t("notice.loaded", { count: loaded.length })); }
+    else setNotice(t("notice.folderEmpty"));
+  }
+
+  async function copyDeviceSongs(records: SongRecord[]) {
+    setDeviceSongs([]);
+    const copied: SongRecord[] = [];
+    for (const record of records) {
+      try { copied.push(await libraryStorage.importSource(record.document.source)); }
+      catch (error) { setNotice(t("notice.copySongFailed", { title: record.document.metadata.title, error: describeError(error) })); }
+    }
+    if (!copied.length) return;
+    setSongs((current) => dedupeSongIds([...copied, ...current]));
+    setSelectedId(copied[0].id);
+    void indexSongs(copied);
+    setNotice(t("notice.copiedToFolder", { count: copied.length, folder: libraryStorage.libraryName() ?? t("library.defaultFolderName") }));
+  }
+
+  async function switchToDeviceLibrary() {
+    try { await libraryStorage.unbindFolder(); }
+    catch (error) { setNotice(t("notice.unbindFailed", { error: describeError(error) })); return; }
+    setLibraryRoot(localStorage.getItem("guitar-score.library-root"));
+    setLibraryName(null);
+    const loaded = dedupeSongIds(await libraryStorage.scanLibrary().catch(() => []));
+    openedOnly.current.clear();
+    setSongs(loaded);
+    if (loaded.length) setSelectedId(loaded[0].id);
+    setNotice(t("notice.backToDevice"));
+  }
+
+  async function resolveOpened(file: SongRecord, choice: "library" | "copy" | "open" | "cancel") {
+    setOpenedFiles((current) => current.filter((queued) => queued !== file));
+    if (choice === "cancel") return;
+    if (choice === "library") { selectSong(file.id); return; }
+    if (choice === "open") {
+      openedOnly.current.add(file.id);
+      setSongs((current) => dedupeSongIds([{ ...file, lastOpenedAt: Date.now() }, ...current.filter((song) => !samePath(song.fileRef.uri, file.fileRef.uri))]));
+      setSelectedId(file.id);
+      setWorkspace("viewer");
+      setNotice(t("notice.openedInPlace", { title: file.document.metadata.title }));
+      return;
+    }
+    try {
+      const copy = await libraryStorage.importSource(file.document.source);
+      setSongs((current) => dedupeSongIds([copy, ...current]));
+      setSelectedId(copy.id);
+      setWorkspace("viewer");
+      void indexSongs([copy]);
+      setNotice(t("notice.copiedToLibrary", { title: copy.document.metadata.title }));
+    } catch (error) {
+      setNotice(t("notice.copyToLibraryFailed", { error: describeError(error) }));
+    }
   }
 
   async function importSongs() {
@@ -352,7 +471,7 @@ function App() {
     setSongs((current) => { const known = new Set(current.map((song) => song.id)); return dedupeSongIds([...imported.filter((song) => !known.has(song.id)), ...current]); });
     setSelectedId(imported[0].id);
     void indexSongs(imported);
-    setNotice(`已匯入 ${imported.length} 首曲譜`);
+    setNotice(t("notice.imported", { count: imported.length }));
   }
 
   function updateMetadata(patch: Partial<SongMetadata>) {
@@ -367,26 +486,34 @@ function App() {
     setRecentChords((current) => [chord, ...current.filter((item) => item !== chord)].slice(0, 10));
   }
 
-  if (!selected) return <div className="empty-app">{notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="關閉通知">×</button></div>}<h1>TabForge 譜匠</h1><p>建立第一首可攜的文字吉他譜。</p><button className="primary" onClick={() => void createSong()}>建立曲譜</button></div>;
+  // Shown over the empty screen too: a newly bound folder or an opened file can arrive with no songs listed.
+  const libraryDialogs = !capoPrompt && (openedFiles[0]
+    ? <OpenedFileDialog file={openedFiles[0]} inLibrary={songs.find((song) => song.id === openedFiles[0].id && !samePath(song.fileRef.uri, openedFiles[0].fileRef.uri) && !openedOnly.current.has(song.id))} canImport={canImportOpened} onChoose={(choice) => void resolveOpened(openedFiles[0], choice)} />
+    : deviceSongs.length > 0 && <CopyDeviceSongsDialog count={deviceSongs.length} folder={libraryName ?? t("library.defaultFolderName")} onChoose={(copy) => copy ? void copyDeviceSongs(deviceSongs) : setDeviceSongs([])} />);
+
+  if (!selected) return <div className="empty-app">{libraryDialogs}{notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label={t("notice.dismiss")}>×</button></div>}<h1>TabForge 譜匠</h1><p>{t("empty.lead")}</p><button className="primary" onClick={() => void createSong()}>{t("empty.create")}</button></div>;
 
   return (
     <div className={`app-shell ${focusMode && workspace === "viewer" ? "focus-mode" : ""}`}>
       <header className="topbar">
-        <div className="brand"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="開啟曲庫">☰</button><img className="brand-mark" src="/brand-mark.svg" alt="匠" /><div><strong>譜匠</strong><small>TabForge</small></div></div>
-        <nav className="workspace-tabs" aria-label="工作區"><button className={workspace === "library" ? "active" : ""} onClick={() => setWorkspace("library")}><span className="nav-symbol" aria-hidden="true">▤</span>曲庫</button><button className={workspace === "viewer" ? "active" : ""} onClick={() => setWorkspace("viewer")}><span className="nav-symbol" aria-hidden="true">♫</span>彈奏</button><button className={workspace === "editor" ? "active" : ""} onClick={() => setWorkspace("editor")}><span className="nav-symbol" aria-hidden="true">✎</span>製譜</button></nav>
-        <div className="top-actions"><span className={`save-state ${saveState}`}>{saveState === "saved" ? "已儲存" : saveState === "saving" ? "儲存中…" : "尚未儲存"}</span><button className="icon-button theme-toggle" onClick={() => setTheme(THEMES[theme].next)} aria-label={`目前為${THEMES[theme].label}，點擊切換為${THEMES[THEMES[theme].next].label}`} title={`目前：${THEMES[theme].label}（點擊切換為${THEMES[THEMES[theme].next].label}）`}>{THEMES[theme].icon}</button></div>
+        <div className="brand"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label={t("nav.openLibrary")}>☰</button><img className="brand-mark" src="/brand-mark.svg" alt="匠" /><div><strong>譜匠</strong><small>TabForge</small></div></div>
+        <nav className="workspace-tabs" aria-label={t("nav.workspaces")}><button className={workspace === "library" ? "active" : ""} onClick={() => setWorkspace("library")}><span className="nav-symbol" aria-hidden="true">▤</span>{t("nav.library")}</button><button className={workspace === "viewer" ? "active" : ""} onClick={() => setWorkspace("viewer")}><span className="nav-symbol" aria-hidden="true">♫</span>{t("nav.play")}</button><button className={workspace === "editor" ? "active" : ""} onClick={() => setWorkspace("editor")}><span className="nav-symbol" aria-hidden="true">✎</span>{t("nav.write")}</button></nav>
+        <div className="top-actions"><span className={`save-state ${saveState}`}>{t(saveState === "saved" ? "save.saved" : saveState === "saving" ? "save.saving" : "save.unsaved")}</span><button className="icon-button theme-toggle" onClick={() => setTheme(THEMES[theme].next)} aria-label={t("theme.toggleLabel", { current: t(THEMES[theme].label), next: t(THEMES[THEMES[theme].next].label) })} title={t("theme.toggleTitle", { current: t(THEMES[theme].label), next: t(THEMES[THEMES[theme].next].label) })}>{THEMES[theme].icon}</button></div>
       </header>
-      {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="關閉通知">×</button></div>}
+      {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label={t("notice.dismiss")}>×</button></div>}
       <div className="workspace">
         <aside className={`library-sidebar ${sidebarOpen ? "open" : ""}`}>
-          <div className="sidebar-head"><h2>我的曲庫 <span>{songs.length}</span></h2><button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)}>×</button></div>
-          <label className="search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋歌曲、歌手或歌詞" /></label>
-          <div className="library-actions"><button className="primary" onClick={() => void createSong()}>＋ 新增曲譜</button><button onClick={() => void importSongs()}>匯入</button></div>
-          <div className="filters"><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="排序"><option value="recent">最近開啟</option><option value="modified">最近修改</option><option value="title">標題</option></select><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="標籤篩選"><option value="">全部標籤</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}</select></div>
-          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}{conflictOriginId(song) && <em className="conflict-badge">衝突副本</em>}</strong><small>{song.document.metadata.artist || "未設定演唱者"}</small><span>{song.document.metadata.key} 調 · {capoLabel(song.document.metadata.capo)}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
+          <div className="sidebar-head"><h2>{t("library.mine")} <span>{songs.length}</span></h2><button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label={t("nav.closeLibrary")}>×</button></div>
+          <label className="search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("library.search")} /></label>
+          <div className="library-actions"><button className="primary" onClick={() => void createSong()}>＋ {t("library.new")}</button><button onClick={() => void importSongs()}>{t("library.import")}</button></div>
+          <div className="filters"><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label={t("library.sort")}><option value="recent">{t("library.sortRecent")}</option><option value="modified">{t("library.sortModified")}</option><option value="title">{t("library.sortTitle")}</option></select><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label={t("library.tagFilter")}><option value="">{t("library.allTags")}</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}</select></div>
+          <div className="song-list">{visibleSongs.map((song) => <button key={song.id} className={`song-row ${song.id === selected.id ? "selected" : ""}`} onClick={() => selectSong(song.id)}><span className="song-avatar">{song.document.metadata.title.slice(0, 1)}</span><span className="song-summary"><strong>{song.document.metadata.title}{conflictOriginId(song) && <em className="conflict-badge">{t("library.conflictCopy")}</em>}</strong><small>{song.document.metadata.artist || t("song.noArtist")}</small><span>{t("song.keyName", { key: song.document.metadata.key })} · {capoLabel(song.document.metadata.capo)}</span></span>{song.favorite && <span className="favorite">★</span>}</button>)}</div>
           {nativeMobile
-            ? <div className="mobile-library-note"><strong>裝置內曲庫</strong><span>曲譜會離線保存於 App，透過「匯入／匯出」與其他裝置交換。</span></div>
-            : <button className="choose-folder" onClick={() => void chooseLibrary()}>⌘ 設定曲譜資料夾</button>}
+            ? libraryName
+              ? <div className="mobile-library-note"><strong>{t("library.folderNamed", { name: libraryName })}</strong><span>{t("library.folderHint")}</span><div className="mobile-library-actions"><button onClick={() => void chooseLibrary()}>{t("library.changeFolder")}</button><button onClick={() => void switchToDeviceLibrary()}>{t("library.useDevice")}</button></div></div>
+              : <div className="mobile-library-note"><strong>{t("library.device")}</strong><span>{t("library.deviceHint")}</span><div className="mobile-library-actions"><button onClick={() => void chooseLibrary()}>{t("library.bindFolder")}</button></div></div>
+            : <button className="choose-folder" onClick={() => void chooseLibrary()}>⌘ {t("library.chooseFolder")}</button>}
+          <LanguagePicker value={localePreference} onChange={setLocalePreference} />
         </aside>
         <main className={`main-workspace mode-${workspace}`} ref={mainRef} onClick={() => autoScrolling && setAutoScrolling(false)}>
           {workspace === "library" ? <LibraryOverview songs={visibleSongs} lastKeys={lastKeys} onSelect={selectSong} onCreate={() => void createSong()} /> : workspace === "viewer" ? <>
@@ -395,68 +522,106 @@ function App() {
             <ViewerToolbar title={selected.document.metadata.title} focusMode={focusMode} onToggleFocus={() => setFocusMode((value) => !value)} metadata={selected.document.metadata} viewState={viewState} onChange={setViewState} lastPlayed={lastPlayed} autoScrolling={autoScrolling} onToggleAutoScroll={() => setAutoScrolling((value) => !value)} />
             <div className="score-container" ref={scoreRef}>{pinchZoom !== null && <div className="pinch-indicator" aria-live="polite">{Math.round(pinchZoom * 100)}%</div>}<ScoreRenderer document={selected.document} transpose={viewState.transpose} capo={viewState.capo} displayMode={viewState.displayMode} diagramLayout={viewState.diagramLayout} instrument={viewState.instrument} zoom={viewState.zoom} chordScale={viewState.chordScale} diagramScale={viewState.diagramScale} columns={viewState.columns} onChordClick={setActiveChord} /></div>
           </> : <>
-            <div className="editor-topline"><div><button className="back-button" onClick={() => setWorkspace("viewer")}>← 完成</button><h1>{selected.document.metadata.title}</h1></div><div className="segmented"><button className={editorMode === "source" ? "active" : ""} onClick={() => setEditorMode("source")}>文字</button><button className={editorMode === "visual" ? "active" : ""} onClick={() => setEditorMode("visual")}>視覺</button></div><button className="details-toggle" onClick={() => setDetailsOpen((value) => !value)}>曲譜資料</button></div>
-            <div className="chord-quickbar"><span>最近和弦</span>{(recentChords.length ? recentChords : COMMON_CHORDS.slice(0, 8)).map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}<details><summary>全部</summary><div className="chord-menu">{COMMON_CHORDS.map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}</div></details></div>
-            <div className={`editor-layout ${detailsOpen ? "with-details" : ""}`}><section className="editor-pane">{editorMode === "source" ? <CodeEditor value={selected.document.source} onChange={updateSource} dark={theme === "dark"} /> : <VisualEditor document={selected.document} onBodyChange={(lines) => updateVisualBody(selected, lines, updateSource)} />}</section><section className="live-preview"><div className="pane-label">即時預覽</div><ScoreRenderer document={selected.document} transpose={0} displayMode="name" zoom={.9} chordScale={.9} diagramScale={1} columns={1} onChordClick={setActiveChord} /></section>{detailsOpen && <MetadataPanel metadata={selected.document.metadata} onChange={updateMetadata} errors={selected.document.errors} />}</div>
+            <div className="editor-topline"><div><button className="back-button" onClick={() => setWorkspace("viewer")}>{isRtl(locale) ? "→" : "←"} {t("editor.done")}</button><h1>{selected.document.metadata.title}</h1></div><div className="segmented"><button className={editorMode === "source" ? "active" : ""} onClick={() => setEditorMode("source")}>{t("editor.text")}</button><button className={editorMode === "visual" ? "active" : ""} onClick={() => setEditorMode("visual")}>{t("editor.visual")}</button></div><button className="details-toggle" onClick={() => setDetailsOpen((value) => !value)}>{t("editor.details")}</button></div>
+            <div className="chord-quickbar"><span>{t("editor.recentChords")}</span>{(recentChords.length ? recentChords : COMMON_CHORDS.slice(0, 8)).map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}<details><summary>{t("editor.allChords")}</summary><div className="chord-menu">{COMMON_CHORDS.map((chord) => <button key={chord} onClick={() => insertChord(chord)}>{chord}</button>)}</div></details></div>
+            <div className={`editor-layout ${detailsOpen ? "with-details" : ""}`}><section className="editor-pane" dir="ltr">{editorMode === "source" ? <CodeEditor value={selected.document.source} onChange={updateSource} dark={theme === "dark"} /> : <VisualEditor document={selected.document} onBodyChange={(lines) => updateVisualBody(selected, lines, updateSource)} />}</section><section className="live-preview"><div className="pane-label">{t("editor.preview")}</div><ScoreRenderer document={selected.document} transpose={0} displayMode="name" zoom={.9} chordScale={.9} diagramScale={1} columns={1} onChordClick={setActiveChord} /></section>{detailsOpen && <MetadataPanel metadata={selected.document.metadata} onChange={updateMetadata} errors={selected.document.errors} />}</div>
           </>}
         </main>
       </div>
+      {libraryDialogs}
       {capoPrompt && <CapoConflictDialog conflict={capoPrompt.conflict} onChoose={(choice) => {
         const { source, conflict } = capoPrompt;
         setCapoPrompt(null);
         if (choice === "keep") keptConflicts.current.add(`${selected.id}:${conflict.capo}:${conflict.tuneDown}`);
         updateSource(choice === "keep" ? source : resolveCapoConflict(source, choice));
       }} />}
-      {activeChord && <ChordDrawer key={`${activeChord}-${workspace === "viewer" ? viewState.instrument : "guitar"}`} chord={activeChord} instrument={workspace === "viewer" ? viewState.instrument : "guitar"} onClose={() => setActiveChord(null)} emptyAction={<button>建立自訂按法</button>} />}
-      <nav className="mobile-nav"><button onClick={() => { setWorkspace("library"); setSidebarOpen(false); }} className={workspace === "library" ? "active" : ""}>⌂<span>曲庫</span></button><button onClick={() => setWorkspace("viewer")} className={workspace === "viewer" ? "active" : ""}>♫<span>閱讀</span></button><button onClick={() => setWorkspace("editor")} className={workspace === "editor" ? "active" : ""}>✎<span>編輯</span></button></nav>
+      {activeChord && <ChordDrawer key={`${activeChord}-${workspace === "viewer" ? viewState.instrument : "guitar"}`} chord={activeChord} instrument={workspace === "viewer" ? viewState.instrument : "guitar"} onClose={() => setActiveChord(null)} emptyAction={<button>{t("editor.customVoicing")}</button>} />}
+      <nav className="mobile-nav"><button onClick={() => { setWorkspace("library"); setSidebarOpen(false); }} className={workspace === "library" ? "active" : ""}>⌂<span>{t("nav.library")}</span></button><button onClick={() => setWorkspace("viewer")} className={workspace === "viewer" ? "active" : ""}>♫<span>{t("nav.read")}</span></button><button onClick={() => setWorkspace("editor")} className={workspace === "editor" ? "active" : ""}>✎<span>{t("nav.edit")}</span></button></nav>
     </div>
   );
 }
 
-function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || "未分類"}</div><h1>{meta.title}</h1><p>{meta.artist || "未設定演唱者"}{meta.composer && ` · 曲：${meta.composer}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>列印</button><button onClick={onExport}>匯出</button><button className="primary" onClick={onEdit}>編輯曲譜</button></div><div className="song-facts"><span><small>原調</small>{meta.originalKey || "—"}</span><span><small>男調建議</small>{meta.maleKey || "—"}</span><span><small>女調建議</small>{meta.femaleKey || "—"}</span><span><small>譜面調</small>{meta.key || "—"}</span><span><small>拍號</small>{meta.timeSignature || "—"}</span><span><small>速度</small>{meta.tempo || "—"}</span><span><small>建議 Capo</small>{capoLabel(meta.capo)}</span></div></header>; }
+function LanguagePicker({ value, onChange }: { value: LocalePreference; onChange: (value: LocalePreference) => void }) {
+  return <label className="language-picker"><span aria-hidden="true">🌐</span>
+    <select value={value} onChange={(event) => onChange(event.target.value as LocalePreference)} aria-label={t("language.label")}>
+      <option value="system">{t("language.system")}</option>
+      {LOCALES.map((locale) => <option key={locale.code} value={locale.code} lang={locale.code}>{locale.name}</option>)}
+    </select>
+  </label>;
+}
+
+function SongHeader({ song, onEdit, onExport }: { song: SongRecord; onEdit: () => void; onExport: () => void }) { const meta = song.document.metadata; return <header className="song-header"><div><div className="eyebrow">{meta.tags.join(" · ") || t("song.uncategorized")}</div><h1>{meta.title}</h1><p>{meta.artist || t("song.noArtist")}{meta.composer && ` · ${t("song.composer", { name: meta.composer })}`}</p></div><div className="song-actions"><button onClick={() => window.print()}>{t("song.print")}</button><button onClick={onExport}>{t("song.export")}</button><button className="primary" onClick={onEdit}>{t("song.edit")}</button></div><div className="song-facts"><span><small>{t("song.originalKey")}</small>{meta.originalKey || "—"}</span><span><small>{t("song.maleKey")}</small>{meta.maleKey || "—"}</span><span><small>{t("song.femaleKey")}</small>{meta.femaleKey || "—"}</span><span><small>{t("song.writtenKey")}</small>{meta.key || "—"}</span><span><small>{t("song.time")}</small>{meta.timeSignature || "—"}</span><span><small>{t("song.tempo")}</small>{meta.tempo || "—"}</span><span><small>{t("song.suggestedCapo")}</small>{capoLabel(meta.capo)}</span></div></header>; }
 
 
 function ConflictBanner({ copy, original, onOpenOriginal, onKeep, onDelete }: { copy: SongRecord; original?: SongRecord; onOpenOriginal: (id: string) => void; onKeep: () => void; onDelete: () => void }) {
   // Both actions change files, so each needs a second click to confirm.
   const [confirming, setConfirming] = useState<"keep" | "delete" | null>(null);
   useEffect(() => setConfirming(null), [copy.id]);
-  const originalTitle = original?.document.metadata.title ?? "原曲";
+  const originalTitle = original?.document.metadata.title ?? t("conflict.originalFallback");
   return <div className="conflict-banner" role="status">
-    <div><strong>這是「{originalTitle}」的衝突副本</strong><span>同一首歌在兩個地方改到同一段時，譜匠會保留兩個版本。檔案：{copy.fileRef.displayName}</span></div>
+    <div><strong>{t("conflict.title", { title: originalTitle })}</strong><span>{t("conflict.body", { file: copy.fileRef.displayName })}</span></div>
     {confirming
-      ? <div className="conflict-actions"><span>{confirming === "keep" ? `用這個版本覆蓋「${originalTitle}」？` : "刪除這個衝突副本的檔案？"}</span><button className="primary" onClick={confirming === "keep" ? onKeep : onDelete}>{confirming === "keep" ? "確定取代" : "確定刪除"}</button><button onClick={() => setConfirming(null)}>取消</button></div>
-      : <div className="conflict-actions">{original && <button onClick={() => onOpenOriginal(original.id)}>開啟原曲</button>}<button disabled={!original} onClick={() => setConfirming("keep")}>以此版本取代原曲</button><button onClick={() => setConfirming("delete")}>刪除此副本</button></div>}
+      ? <div className="conflict-actions"><span>{confirming === "keep" ? t("conflict.confirmKeep", { title: originalTitle }) : t("conflict.confirmDelete")}</span><button className="primary" onClick={confirming === "keep" ? onKeep : onDelete}>{t(confirming === "keep" ? "conflict.doReplace" : "conflict.doDelete")}</button><button onClick={() => setConfirming(null)}>{t("common.cancel")}</button></div>
+      : <div className="conflict-actions">{original && <button onClick={() => onOpenOriginal(original.id)}>{t("conflict.openOriginal")}</button>}<button disabled={!original} onClick={() => setConfirming("keep")}>{t("conflict.replace")}</button><button onClick={() => setConfirming("delete")}>{t("conflict.delete")}</button></div>}
   </div>;
 }
 
 function CapoConflictDialog({ conflict, onChoose }: { conflict: CapoConflict; onChoose: (choice: "tune-down" | "capo" | "keep") => void }) {
   const tuneDown = capoLabel(-conflict.tuneDown);
   return <div className="dialog-backdrop"><div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="capo-conflict-title">
-    <div className="eyebrow">存檔前確認</div>
-    <h2 id="capo-conflict-title">Capo 與降弦設定不一致</h2>
-    <p>第 {conflict.line} 行是 <code>{`{capo: ${conflict.capo}}`}</code>，但曲譜同時標記 <code>{`{x-tune-down: ${conflict.tuneDown}}`}</code>（{tuneDown}）。可能是在其他軟體只改了 Capo。要以哪個為準？</p>
+    <div className="eyebrow">{t("capoDialog.eyebrow")}</div>
+    <h2 id="capo-conflict-title">{t("capoDialog.title")}</h2>
+    <p>{tx("capoDialog.body", { line: conflict.line, capo: <code>{`{capo: ${conflict.capo}}`}</code>, tuneDown: <code>{`{x-tune-down: ${conflict.tuneDown}}`}</code>, label: tuneDown })}</p>
     <div className="dialog-choices">
-      <button className="primary" onClick={() => onChoose("tune-down")}><strong>以{tuneDown}為準</strong><small>Capo 改為 {12 - conflict.tuneDown}</small></button>
-      <button onClick={() => onChoose("capo")}><strong>以 Capo {conflict.capo} 為準</strong><small>移除降弦註記</small></button>
-      <button onClick={() => onChoose("keep")}><strong>保留原樣存檔</strong><small>譜匠仍以{tuneDown}顯示</small></button>
+      <button className="primary" onClick={() => onChoose("tune-down")}><strong>{t("capoDialog.useTuneDown", { label: tuneDown })}</strong><small>{t("capoDialog.useTuneDownHint", { capo: 12 - conflict.tuneDown })}</small></button>
+      <button onClick={() => onChoose("capo")}><strong>{t("capoDialog.useCapo", { capo: conflict.capo })}</strong><small>{t("capoDialog.useCapoHint")}</small></button>
+      <button onClick={() => onChoose("keep")}><strong>{t("capoDialog.keep")}</strong><small>{t("capoDialog.keepHint", { label: tuneDown })}</small></button>
     </div>
   </div></div>;
 }
 
-function MetadataPanel({ metadata, onChange, errors }: { metadata: SongMetadata; onChange: (patch: Partial<SongMetadata>) => void; errors: SongRecord["document"]["errors"] }) { const keyOptions = (empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</>; return <aside className="metadata-panel"><div className="pane-label">曲譜資料</div><label>曲名<input value={metadata.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>演唱者<input value={metadata.artist} onChange={(event) => onChange({ artist: event.target.value })} /></label><div className="field-row"><label>譜面調<select value={metadata.key} onChange={(event) => onChange({ key: event.target.value })}>{keyOptions()}</select></label><label>原調<select value={metadata.originalKey} onChange={(event) => onChange({ originalKey: event.target.value })}>{keyOptions()}</select></label></div><div className="field-row"><label>男調建議<select value={metadata.maleKey} onChange={(event) => onChange({ maleKey: event.target.value })}>{keyOptions("未設定")}</select></label><label>女調建議<select value={metadata.femaleKey} onChange={(event) => onChange({ femaleKey: event.target.value })}>{keyOptions("未設定")}</select></label></div><div className="field-row"><label>拍號<select value={metadata.timeSignature} onChange={(event) => onChange({ timeSignature: event.target.value })}><option>4/4</option><option>3/4</option><option>6/8</option><option>2/4</option></select></label><label>速度<input type="number" value={metadata.tempo ?? ""} onChange={(event) => onChange({ tempo: Number(event.target.value) || null })} /></label></div><label>建議 Capo<select value={metadata.capo} onChange={(event) => onChange({ capo: Number(event.target.value) })}>{Array.from({ length: MAX_CAPO - MIN_CAPO + 1 }, (_, index) => MIN_CAPO + index).map((capo) => <option key={capo} value={capo}>{capoLabel(capo)}</option>)}</select></label><label>標籤<input value={metadata.tags.join(", ")} onChange={(event) => onChange({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} /></label>{errors.length > 0 && <div className="diagnostics"><strong>格式提醒</strong>{errors.map((error, index) => <p key={index}>第 {error.line} 行：{error.message}</p>)}</div>}</aside>; }
+function OpenedFileDialog({ file, inLibrary, canImport, onChoose }: { file: SongRecord; inLibrary?: SongRecord; canImport: boolean; onChoose: (choice: "library" | "copy" | "open" | "cancel") => void }) {
+  const title = file.document.metadata.title || file.fileRef.displayName;
+  return <div className="dialog-backdrop"><div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="opened-file-title">
+    <div className="eyebrow">{t("opened.eyebrow")}</div>
+    <h2 id="opened-file-title">{title}</h2>
+    <p>{inLibrary ? tx("opened.inLibrary", { file: <code>{inLibrary.fileRef.displayName}</code> }) : tx("opened.from", { file: <code>{file.fileRef.displayName}</code> })} {t("opened.how")}</p>
+    <div className="dialog-choices">
+      {inLibrary
+        ? <button className="primary" onClick={() => onChoose("library")}><strong>{t("opened.openLibrary")}</strong><small>{t("opened.openLibraryHint")}</small></button>
+        : <button className="primary" disabled={!canImport} onClick={() => onChoose("copy")}><strong>{t("opened.copy")}</strong><small>{t(canImport ? "opened.copyHint" : "opened.copyDisabledHint")}</small></button>}
+      <button onClick={() => onChoose("open")}><strong>{t("opened.openOnly")}</strong><small>{t("opened.openOnlyHint")}</small></button>
+      <button onClick={() => onChoose("cancel")}><strong>{t("common.cancel")}</strong><small>{t("opened.cancelHint")}</small></button>
+    </div>
+  </div></div>;
+}
+
+function CopyDeviceSongsDialog({ count, folder, onChoose }: { count: number; folder: string; onChoose: (copy: boolean) => void }) {
+  return <div className="dialog-backdrop"><div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="copy-device-title">
+    <div className="eyebrow">{t("library.bindFolder")}</div>
+    <h2 id="copy-device-title">{t("copyDevice.title")}</h2>
+    <p>{t("copyDevice.body", { count, folder })}</p>
+    <div className="dialog-choices">
+      <button className="primary" onClick={() => onChoose(true)}><strong>{t("copyDevice.copy", { count })}</strong><small>{t("copyDevice.copyHint")}</small></button>
+      <button onClick={() => onChoose(false)}><strong>{t("copyDevice.skip")}</strong><small>{t("copyDevice.skipHint")}</small></button>
+    </div>
+  </div></div>;
+}
+
+function MetadataPanel({ metadata, onChange, errors }: { metadata: SongMetadata; onChange: (patch: Partial<SongMetadata>) => void; errors: SongRecord["document"]["errors"] }) { const keyOptions = (empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{ALL_KEYS.map((key) => <option key={key}>{key}</option>)}</>; return <aside className="metadata-panel"><div className="pane-label">{t("editor.details")}</div><label>{t("song.title")}<input value={metadata.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>{t("song.artist")}<input value={metadata.artist} onChange={(event) => onChange({ artist: event.target.value })} /></label><div className="field-row"><label>{t("song.writtenKey")}<select value={metadata.key} onChange={(event) => onChange({ key: event.target.value })}>{keyOptions()}</select></label><label>{t("song.originalKey")}<select value={metadata.originalKey} onChange={(event) => onChange({ originalKey: event.target.value })}>{keyOptions()}</select></label></div><div className="field-row"><label>{t("song.maleKey")}<select value={metadata.maleKey} onChange={(event) => onChange({ maleKey: event.target.value })}>{keyOptions(t("common.notSet"))}</select></label><label>{t("song.femaleKey")}<select value={metadata.femaleKey} onChange={(event) => onChange({ femaleKey: event.target.value })}>{keyOptions(t("common.notSet"))}</select></label></div><div className="field-row"><label>{t("song.time")}<select value={metadata.timeSignature} onChange={(event) => onChange({ timeSignature: event.target.value })}><option>4/4</option><option>3/4</option><option>6/8</option><option>2/4</option></select></label><label>{t("song.tempo")}<input type="number" value={metadata.tempo ?? ""} onChange={(event) => onChange({ tempo: Number(event.target.value) || null })} /></label></div><label>{t("song.suggestedCapo")}<select value={metadata.capo} onChange={(event) => onChange({ capo: Number(event.target.value) })}>{Array.from({ length: MAX_CAPO - MIN_CAPO + 1 }, (_, index) => MIN_CAPO + index).map((capo) => <option key={capo} value={capo}>{capoLabel(capo)}</option>)}</select></label><label>{t("song.tags")}<input value={metadata.tags.join(", ")} onChange={(event) => onChange({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} /></label>{errors.length > 0 && <div className="diagnostics"><strong>{t("editor.diagnostics")}</strong>{errors.map((error, index) => <p key={index}>{t("editor.lineIssue", { line: error.line, message: t(error.code, error.params) })}</p>)}</div>}</aside>; }
 
 function LibraryOverview({ songs, lastKeys, onSelect, onCreate }: { songs: SongRecord[]; lastKeys: Record<string, string>; onSelect: (id: string) => void; onCreate: () => void }) {
   return <div className="library-overview">
-    <div className="overview-heading"><div><div className="eyebrow">PERSONAL SONGBOOK</div><h1>今天想彈哪一首？</h1><p>所有曲譜都留在你的裝置與資料夾裡。</p></div><button className="primary" onClick={onCreate}>＋ 建立新曲譜</button></div>
-    <section className="overview-section"><div className="section-title"><h2>最近使用</h2><span>{songs.length} 首</span></div><div className="song-card-grid">{songs.slice(0, 6).map((song) => {
+    <div className="overview-heading"><div><div className="eyebrow">{t("overview.eyebrow")}</div><h1>{t("overview.title")}</h1><p>{t("overview.lead")}</p></div><button className="primary" onClick={onCreate}>＋ {t("overview.create")}</button></div>
+    <section className="overview-section"><div className="section-title"><h2>{t("overview.recent")}</h2><span>{t("overview.count", { count: songs.length })}</span></div><div className="song-card-grid">{songs.slice(0, 6).map((song) => {
       const meta = song.document.metadata;
       const baseKey = soundingKey(meta.key, meta.capo, 0);
       const lastKey = lastKeys[song.id] ?? baseKey;
       return <button key={song.id} className="song-card" onClick={() => onSelect(song.id)}>
-        <div className="card-top">{conflictOriginId(song) ? <span className="card-tag conflict-badge">衝突副本</span> : <span className="card-tag">{meta.tags[0] || "曲譜"}</span>}<span className="card-key" title="上次彈的調">{lastKey}</span></div>
-        <div className="card-title"><h3>{meta.title}</h3><p>{meta.artist || "未設定演唱者"}</p></div>
-        <dl className="card-keys"><div><dt>原調</dt><dd>{meta.originalKey || "—"}</dd></div><div><dt>男調</dt><dd>{meta.maleKey || "—"}</dd></div><div><dt>女調</dt><dd>{meta.femaleKey || "—"}</dd></div></dl>
-        <span className="card-meta">{meta.timeSignature} · {meta.tempo || "—"} BPM{lastKey !== baseKey && ` · 上次彈 ${lastKey} 調`}</span>
+        <div className="card-top">{conflictOriginId(song) ? <span className="card-tag conflict-badge">{t("library.conflictCopy")}</span> : <span className="card-tag">{meta.tags[0] || t("overview.defaultTag")}</span>}<span className="card-key" title={t("overview.lastKeyTitle")}>{lastKey}</span></div>
+        <div className="card-title"><h3>{meta.title}</h3><p>{meta.artist || t("song.noArtist")}</p></div>
+        <dl className="card-keys"><div><dt>{t("overview.original")}</dt><dd>{meta.originalKey || "—"}</dd></div><div><dt>{t("overview.male")}</dt><dd>{meta.maleKey || "—"}</dd></div><div><dt>{t("overview.female")}</dt><dd>{meta.femaleKey || "—"}</dd></div></dl>
+        <span className="card-meta">{meta.timeSignature} · {meta.tempo || "—"} BPM{lastKey !== baseKey && ` · ${t("overview.lastPlayed", { key: lastKey })}`}</span>
       </button>;
     })}</div></section>
   </div>;
@@ -468,6 +633,5 @@ function clampScale(value: number, min: number, max: number, digits = 2) { retur
 function samePath(a: string, b: string) { return a.normalize("NFC").replace(/\\/g, "/") === b.normalize("NFC").replace(/\\/g, "/"); }
 function loadLocalSongs() { try { const stored = localStorage.getItem("guitar-score.browser-library"); if (stored) return (JSON.parse(stored) as Array<Omit<SongRecord, "document"> & { source: string }>).map((song) => ({ ...song, document: parseChordPro(song.source) })); } catch { /* use samples */ } return SAMPLE_SONGS; }
 function saveLocalSongs(songs: SongRecord[]) { localStorage.setItem("guitar-score.browser-library", JSON.stringify(songs.map(({ document, ...song }) => ({ ...song, source: document.source })))); }
-declare global { interface Window { __TAURI_INTERNALS__?: unknown } }
 
 export default App;

@@ -4,7 +4,7 @@ import { parseChordPro } from "@tabforge/core/chordpro";
 import type { FileRef, SongRecord } from "@tabforge/core/types";
 
 // An in-memory song folder standing in for the Tauri file system, with a watcher we can trigger.
-const disk = vi.hoisted(() => ({ files: new Map<string, string>(), watcher: null as ((paths: string[]) => void) | null }));
+const disk = vi.hoisted(() => ({ files: new Map<string, string>(), watcher: null as ((paths: string[]) => void) | null, opened: [] as string[], openedListener: null as (() => void) | null }));
 const hash = (source: string) => `h${source.length}:${[...source].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7)}`;
 const record = (path: string): SongRecord => {
   const source = disk.files.get(path)!;
@@ -14,9 +14,19 @@ const record = (path: string): SongRecord => {
 
 vi.mock("./services/storage", () => ({
   isMobileRuntime: async () => false,
+  fileRefForUri: (uri: string) => ({ scheme: "path", uri, displayName: uri.split("/").pop() }),
   libraryStorage: {
+    libraryName: () => null,
+    hasLibrary: async () => true,
+    takeOpenedFiles: async () => disk.opened.splice(0).map(record),
+    onFilesOpened: async (onOpened: () => void) => { disk.openedListener = onOpened; return () => { disk.openedListener = null; }; },
+    importSource: async (source: string) => {
+      const path = `/songs/imported-${disk.files.size}.cho`;
+      disk.files.set(path, source);
+      return record(path);
+    },
     chooseLibraryRoot: async () => "/songs",
-    scanLibrary: async () => [...disk.files.keys()].map(record),
+    scanLibrary: async () => [...disk.files.keys()].filter((path) => path.startsWith("/songs/")).map(record),
     readSong: async (fileRef: FileRef) => ({ source: disk.files.get(fileRef.uri)!, hash: hash(disk.files.get(fileRef.uri)!) }),
     readSongFile: async (fileRef: FileRef) => disk.files.has(fileRef.uri) ? record(fileRef.uri) : null,
     writeSongAtomic: async (fileRef: FileRef, source: string, expectedHash?: string) => {
@@ -123,5 +133,66 @@ describe("library sync", () => {
     fireEvent.change(editor, { target: { value: mine } });
     await externalEdit(null);
     await waitFor(() => expect(disk.files.get(PATH)).toBe(mine), { timeout: 3000 });
+  });
+});
+
+describe("open with", () => {
+  const OUTSIDE = "/downloads/晴天.cho";
+  const OUTSIDE_SOURCE = ["{x-app-id: sunny}", "{title: 晴天}", "", "[C]晴天歌詞"].join("\n");
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("guitar-score.library-root", "/songs");
+    window.__TAURI_INTERNALS__ = {};
+    disk.files.clear();
+    disk.files.set(PATH, SOURCE);
+    disk.opened.length = 0;
+  });
+  afterEach(() => { cleanup(); delete window.__TAURI_INTERNALS__; });
+
+  async function openFromOutside(path: string, source: string) {
+    disk.files.set(path, source);
+    disk.opened.push(path);
+    render(<App />);
+    await screen.findByRole("alertdialog");
+  }
+
+  it("copies an opened file into the library", async () => {
+    await openFromOutside(OUTSIDE, OUTSIDE_SOURCE);
+    fireEvent.click(screen.getByRole("button", { name: /複製到歌本庫/ }));
+    expect(await screen.findByText(/已將「晴天」複製到歌本庫/)).toBeInTheDocument();
+    const copied = [...disk.files.keys()].find((path) => path.startsWith("/songs/imported-"))!;
+    expect(disk.files.get(copied)).toBe(OUTSIDE_SOURCE);
+    expect(screen.getByRole("heading", { name: "晴天", level: 1 })).toBeInTheDocument();
+  });
+
+  it("opens a file in place and saves edits back to it", async () => {
+    await openFromOutside(OUTSIDE, OUTSIDE_SOURCE);
+    fireEvent.click(screen.getByRole("button", { name: /僅開啟/ }));
+    await screen.findByRole("heading", { name: "晴天", level: 1 });
+    fireEvent.click(screen.getAllByRole("button", { name: /製譜/ })[0]);
+    const editor = screen.getByLabelText("原始碼") as HTMLTextAreaElement;
+    const edited = OUTSIDE_SOURCE.replace("晴天歌詞", "改過的歌詞");
+    fireEvent.change(editor, { target: { value: edited } });
+    await waitFor(() => expect(disk.files.get(OUTSIDE)).toBe(edited), { timeout: 3000 });
+    expect([...disk.files.keys()].some((path) => path.startsWith("/songs/imported-"))).toBe(false);
+  });
+
+  it("offers the library version when the file is a song already in the library", async () => {
+    await openFromOutside("/downloads/夜車 copy.cho", SOURCE);
+    expect(screen.queryByRole("button", { name: /複製到歌本庫/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /開啟歌本庫中的版本/ }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByRole("heading", { name: "夜車", level: 1 })).toBeInTheDocument();
+  });
+
+  it("collects files opened while the app is running", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "夜車", level: 1 });
+    await waitFor(() => expect(disk.openedListener).not.toBeNull());
+    disk.files.set(OUTSIDE, OUTSIDE_SOURCE);
+    disk.opened.push(OUTSIDE);
+    await act(async () => disk.openedListener?.());
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("晴天");
   });
 });
