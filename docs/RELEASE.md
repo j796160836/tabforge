@@ -153,6 +153,12 @@ storeFile=/Users/<你>/tabforge-signing/tabforge-release.jks
 
 如果某個平台失敗，修好後可以在 Actions 重新執行該 job，或用 **Run workflow** 手動輸入同一個 tag 重跑。workflow 會沿用既有的 draft release，同名檔案會被覆蓋。
 
+### Beta / pre-release 版本
+
+版號可以帶 pre-release 後綴，例如 `0.2.0-beta.1`，tag 就是 `app-v0.2.0-beta.1`。tag 含有 `-` 時，workflow 建立的 draft 會自動標成 **pre-release**。
+
+Windows MSI（WiX）的版號只能是數字（`major.minor.patch.build`），遇到 `beta` 會建置失敗。所以發 beta 時，要在 `tauri.conf.json` 的 `bundle.windows.wix.version` 填一個純數字版號，例如 `0.2.0.1`。之後發正式版時，記得把這個欄位拿掉，或改成對應的正式版號。
+
 ## VS Code 擴充套件
 
 擴充套件由 `.github/workflows/release-vscode.yml` 另外發佈，與 App 的版本號各自獨立：

@@ -56,11 +56,13 @@ jobs:
         run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
                  --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          # A tag with a pre-release suffix (app-v0.2.0-beta.1) becomes a GitHub pre-release.
+          prerelease=$([[ "$TAG" == *-* ]] && echo true || echo false)
           if [ -z "$id" ]; then
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
                    -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
                    -f name="TabForge 譜匠 $TAG" \
-                   -F draft=true -F generate_release_notes=true --jq .id)
+                   -F draft=true -F prerelease=$prerelease -F generate_release_notes=true --jq .id)
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 

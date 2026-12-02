@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "tabforge"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "hex",
  "notify",
