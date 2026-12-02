@@ -50,7 +50,10 @@ export interface SongDocument {
 
 export interface ParseIssue {
   line: number;
+  /** Translated when parsed; render `code` with `params` instead to follow later language changes. */
   message: string;
+  code: "parse.unknownDirective" | "parse.unknownChord" | "parse.capoConflict";
+  params?: Record<string, string | number>;
   severity: "warning" | "error";
 }
 

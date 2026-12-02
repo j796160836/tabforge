@@ -1,4 +1,5 @@
 import { capoLabel, clampCapo, equivalentCapo } from "./capo";
+import { t } from "./i18n";
 import type {
   Accidental,
   ChordSymbol,
@@ -33,7 +34,7 @@ const END_SECTION = /^(?:end_of_|eoc$|eov$)(chorus|verse|bridge|tab|grid)?/;
 
 export function emptyMetadata(): SongMetadata {
   return {
-    title: "未命名曲譜",
+    title: t("song.untitled"),
     subtitle: "",
     artist: "",
     composer: "",
@@ -123,12 +124,12 @@ export function parseChordPro(source: string, revision = 0): SongDocument {
       return;
     }
     if (raw.includes("{") || raw.includes("}")) {
-      errors.push({ line: index + 1, severity: "warning", message: "無法辨識的指令，已保留原文" });
+      errors.push({ line: index + 1, severity: "warning", code: "parse.unknownDirective", message: t("parse.unknownDirective") });
     }
     const tokens = parseInline(raw);
     tokens.forEach((token) => {
       if (token.type === "chord" && !token.chord) {
-        errors.push({ line: index + 1, severity: "warning", message: `無法辨識和弦：${token.value}` });
+        errors.push({ line: index + 1, severity: "warning", code: "parse.unknownChord", params: { chord: token.value }, message: t("parse.unknownChord", { chord: token.value }) });
       }
     });
     blocks.push({ type: "line", raw, tokens });
@@ -137,11 +138,8 @@ export function parseChordPro(source: string, revision = 0): SongDocument {
   metadata.capo = tuneDown ? -tuneDown : capo;
   const conflict = findCapoConflict(blocks);
   if (conflict) {
-    errors.push({
-      line: conflict.line,
-      severity: "warning",
-      message: `{capo: ${conflict.capo}} 與 {x-tune-down: ${conflict.tuneDown}} 不一致，譜匠以${capoLabel(-conflict.tuneDown)}為準（應為 {capo: ${equivalentCapo(-conflict.tuneDown)}}）`,
-    });
+    const params = { capo: conflict.capo, tuneDown: conflict.tuneDown, label: capoLabel(-conflict.tuneDown), equivalent: equivalentCapo(-conflict.tuneDown) };
+    errors.push({ line: conflict.line, severity: "warning", code: "parse.capoConflict", params, message: t("parse.capoConflict", params) });
   }
   return { metadata, blocks, source, revision, errors };
 }
@@ -215,5 +213,5 @@ export function updateMetadata(source: string, metadata: SongMetadata): string {
 
 export function createSongSource(partial: Partial<SongMetadata> = {}): string {
   const metadata = { ...emptyMetadata(), ...partial };
-  return `{title: ${metadata.title}}\n{artist: ${metadata.artist}}\n{key: ${metadata.key}}\n{original_key: ${metadata.originalKey}}\n{tempo: ${metadata.tempo}}\n{time: ${metadata.timeSignature}}\n{capo: ${metadata.capo}}\n{x-app-id: ${metadata.appId}}\n{x-tags: ${metadata.tags.join(",")}}\n\n{start_of_verse: 主歌}\n在[C]這裡開始輸入歌詞\n{end_of_verse}\n`;
+  return `{title: ${metadata.title}}\n{artist: ${metadata.artist}}\n{key: ${metadata.key}}\n{original_key: ${metadata.originalKey}}\n{tempo: ${metadata.tempo}}\n{time: ${metadata.timeSignature}}\n{capo: ${metadata.capo}}\n{x-app-id: ${metadata.appId}}\n{x-tags: ${metadata.tags.join(",")}}\n\n{start_of_verse: ${t("template.verse")}}\n${t("template.lyric")}\n{end_of_verse}\n`;
 }

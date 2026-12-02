@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { MAX_CAPO, MIN_CAPO, capoLabel, clampCapo } from "@tabforge/core/capo";
 import { ALL_KEYS, keyAt, pitchDistance, soundingKey } from "@tabforge/core/transpose";
+import { t, type MessageKey } from "@tabforge/core/i18n";
 import type { ChordDisplayMode, DiagramLayout, Instrument, SongMetadata, SongViewState } from "@tabforge/core/types";
+import { useLocale } from "./i18n";
 
 type Menu = "key" | "display";
 type UpdateState = (update: (state: SongViewState) => SongViewState) => void;
@@ -20,11 +22,12 @@ interface Props {
   onToggleFocus: () => void;
 }
 
-const DISPLAY_MODES: Array<[ChordDisplayMode, string]> = [["name", "和弦名稱"], ["degree", "級數"], ["lyrics", "只顯示歌詞"]];
-const INSTRUMENTS: Array<[Instrument, string]> = [["guitar", "吉他"], ["ukulele", "烏克麗麗"]];
-const DIAGRAM_LAYOUTS: Array<[DiagramLayout, string]> = [["none", "不顯示"], ["inline", "和弦下方"], ["right", "右側"], ["bottom", "下方"]];
+const DISPLAY_MODES: Array<[ChordDisplayMode, MessageKey]> = [["name", "toolbar.modeName"], ["degree", "toolbar.modeDegree"], ["lyrics", "toolbar.modeLyrics"]];
+const INSTRUMENTS: Array<[Instrument, MessageKey]> = [["guitar", "instrument.guitar"], ["ukulele", "instrument.ukulele"]];
+const DIAGRAM_LAYOUTS: Array<[DiagramLayout, MessageKey]> = [["none", "toolbar.layoutNone"], ["inline", "toolbar.layoutInline"], ["right", "toolbar.layoutRight"], ["bottom", "toolbar.layoutBottom"]];
 
 export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoScrolling, onToggleAutoScroll, title, focusMode, onToggleFocus }: Props) {
+  useLocale();
   const [openMenu, setOpenMenu] = useState<Menu | null>(null);
   // Keys here are what the song sounds in; the written chords are shapes for the song's own capo.
   const baseKey = soundingKey(metadata.key, metadata.capo, 0);
@@ -37,7 +40,7 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
   const displaySummary = [
     DISPLAY_MODES.find(([mode]) => mode === viewState.displayMode)?.[1],
     showDiagrams && INSTRUMENTS.find(([instrument]) => instrument === viewState.instrument)?.[1],
-  ].filter(Boolean).join(" · ");
+  ].filter((key): key is MessageKey => Boolean(key)).map((key) => t(key)).join(" · ");
   const toggle = (menu: Menu) => setOpenMenu((current) => current === menu ? null : menu);
   const close = () => setOpenMenu(null);
   const set = (patch: Partial<SongViewState>) => onChange((state) => ({ ...state, ...patch }));
@@ -45,27 +48,27 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
   const setCapo = (capo: number) => set({ capo: clampCapo(capo) });
 
   const presets: Array<{ label: string; key: string; capo?: number; transpose?: number }> = [
-    { label: "原調", key: metadata.originalKey },
-    { label: "男調", key: metadata.maleKey },
-    { label: "女調", key: metadata.femaleKey },
+    { label: t("toolbar.presetOriginal"), key: metadata.originalKey },
+    { label: t("toolbar.presetMale"), key: metadata.maleKey },
+    { label: t("toolbar.presetFemale"), key: metadata.femaleKey },
   ].filter((preset) => preset.key);
-  if (lastPlayed) presets.push({ label: "上次彈奏", key: soundingKey(metadata.key, metadata.capo, lastPlayed.transpose), transpose: lastPlayed.transpose, capo: lastPlayed.capo });
+  if (lastPlayed) presets.push({ label: t("toolbar.presetLast"), key: soundingKey(metadata.key, metadata.capo, lastPlayed.transpose), transpose: lastPlayed.transpose, capo: lastPlayed.capo });
 
   return (
     <div className="viewer-tools">
       {focusMode && <strong className="focus-title">{title}</strong>}
-      <ToolMenu label="調性" summary={`${playKey} 調${viewState.capo ? ` · ${capoLabel(viewState.capo)}` : ""}`} open={openMenu === "key"} onToggle={() => toggle("key")} onClose={close}>
+      <ToolMenu label={t("toolbar.key")} summary={`${t("song.keyName", { key: playKey })}${viewState.capo ? ` · ${capoLabel(viewState.capo)}` : ""}`} open={openMenu === "key"} onToggle={() => toggle("key")} onClose={close}>
         <section>
-          <h4>移調<small>原譜 {baseKey} 調{metadata.capo ? `（${metadata.key} 指型）` : ""}</small></h4>
+          <h4>{t("toolbar.transpose")}<small>{t("toolbar.writtenIn", { key: baseKey })}{metadata.capo ? t("toolbar.shapes", { key: metadata.key }) : ""}</small></h4>
           <div className="key-stepper">
-            <button aria-label="降半音" onClick={() => set({ transpose: viewState.transpose - 1 })}>−</button>
-            <output aria-live="polite">{playKey}<small>{viewState.transpose > 0 ? `+${viewState.transpose}` : viewState.transpose || "原譜"}</small></output>
-            <button aria-label="升半音" onClick={() => set({ transpose: viewState.transpose + 1 })}>＋</button>
+            <button aria-label={t("toolbar.halfDown")} onClick={() => set({ transpose: viewState.transpose - 1 })}>−</button>
+            <output aria-live="polite">{playKey}<small>{viewState.transpose > 0 ? `+${viewState.transpose}` : viewState.transpose || t("toolbar.asWritten")}</small></output>
+            <button aria-label={t("toolbar.halfUp")} onClick={() => set({ transpose: viewState.transpose + 1 })}>＋</button>
           </div>
           <div className="key-grid">{ALL_KEYS.map((key) => <button key={key} className={key === playKey ? "active-button" : ""} onClick={() => setKey(key)}>{key}</button>)}</div>
         </section>
         {presets.length > 0 && <section>
-          <h4>快選</h4>
+          <h4>{t("toolbar.presets")}</h4>
           <div className="preset-list">{presets.map((preset) => {
             const active = preset.transpose === undefined
               ? pitchDistance(preset.key, playKey) === 0
@@ -76,30 +79,30 @@ export function ViewerToolbar({ metadata, viewState, onChange, lastPlayed, autoS
           })}</div>
         </section>}
         <section>
-          <h4>Capo／調弦<small>建議 {capoLabel(metadata.capo)}</small></h4>
-          <Stepper label="Capo" value={capoLabel(viewState.capo).replace("Capo ", "")} onDown={() => setCapo(viewState.capo - 1)} onUp={() => setCapo(viewState.capo + 1)} canDown={viewState.capo > MIN_CAPO} canUp={viewState.capo < MAX_CAPO} />
-          {viewState.capo !== 0 && <p className="capo-hint">{viewState.capo < 0 && `全部弦${capoLabel(viewState.capo)} · `}實際 {playKey} 調 · 按 {shapeKey} 指型</p>}
+          <h4>{t("toolbar.capoTuning")}<small>{t("toolbar.suggested", { capo: capoLabel(metadata.capo) })}</small></h4>
+          <Stepper label={t("toolbar.capo")} value={viewState.capo > 0 ? viewState.capo : capoLabel(viewState.capo)} onDown={() => setCapo(viewState.capo - 1)} onUp={() => setCapo(viewState.capo + 1)} canDown={viewState.capo > MIN_CAPO} canUp={viewState.capo < MAX_CAPO} />
+          {viewState.capo !== 0 && <p className="capo-hint">{[viewState.capo < 0 && t("toolbar.allStrings", { label: capoLabel(viewState.capo) }), t("toolbar.capoHint", { key: playKey, shape: shapeKey })].filter(Boolean).join(" · ")}</p>}
         </section>
       </ToolMenu>
-      <ToolMenu label="顯示" summary={displaySummary} open={openMenu === "display"} onToggle={() => toggle("display")} onClose={close}>
+      <ToolMenu label={t("toolbar.display")} summary={displaySummary} open={openMenu === "display"} onToggle={() => toggle("display")} onClose={close}>
         <section>
-          <h4>和弦標示</h4>
-          <div className="segmented-choice">{DISPLAY_MODES.map(([mode, label]) => <button key={mode} className={viewState.displayMode === mode ? "active-button" : ""} onClick={() => set({ displayMode: mode })}>{label}</button>)}</div>
+          <h4>{t("toolbar.chordLabels")}</h4>
+          <div className="segmented-choice">{DISPLAY_MODES.map(([mode, label]) => <button key={mode} className={viewState.displayMode === mode ? "active-button" : ""} onClick={() => set({ displayMode: mode })}>{t(label)}</button>)}</div>
         </section>
         <section>
-          <h4>和弦圖{!diagramsAvailable && <small>{lyricsOnly ? "只顯示歌詞" : "顯示級數"}時隱藏</small>}</h4>
-          <div className="segmented-choice">{INSTRUMENTS.map(([instrument, label]) => <button key={instrument} disabled={!showDiagrams} className={viewState.instrument === instrument ? "active-button" : ""} onClick={() => set({ instrument })}>{label}</button>)}</div>
-          <div className="segmented-choice">{DIAGRAM_LAYOUTS.map(([layout, label]) => <button key={layout} disabled={!diagramsAvailable} className={viewState.diagramLayout === layout ? "active-button" : ""} onClick={() => set({ diagramLayout: layout })}>{label}</button>)}</div>
+          <h4>{t("toolbar.diagrams")}{!diagramsAvailable && <small>{t("toolbar.hiddenWith", { mode: t(lyricsOnly ? "toolbar.modeLyrics" : "toolbar.modeDegree") })}</small>}</h4>
+          <div className="segmented-choice">{INSTRUMENTS.map(([instrument, label]) => <button key={instrument} disabled={!showDiagrams} className={viewState.instrument === instrument ? "active-button" : ""} onClick={() => set({ instrument })}>{t(label)}</button>)}</div>
+          <div className="segmented-choice">{DIAGRAM_LAYOUTS.map(([layout, label]) => <button key={layout} disabled={!diagramsAvailable} className={viewState.diagramLayout === layout ? "active-button" : ""} onClick={() => set({ diagramLayout: layout })}>{t(label)}</button>)}</div>
         </section>
         <section>
-          <h4>字級</h4>
-          <Stepper label="歌詞字級" value={`${Math.round(viewState.zoom * 100)}%`} onDown={() => set({ zoom: Math.max(.75, Number((viewState.zoom - .1).toFixed(2))) })} onUp={() => set({ zoom: Math.min(3, Number((viewState.zoom + .1).toFixed(2))) })} canDown={viewState.zoom > .75} canUp={viewState.zoom < 3} />
-          <Stepper label="和弦字級" value={`${Math.round(viewState.chordScale * 100)}%`} onDown={() => set({ chordScale: Math.max(.7, Number((viewState.chordScale - .1).toFixed(1))) })} onUp={() => set({ chordScale: Math.min(3, Number((viewState.chordScale + .1).toFixed(1))) })} canDown={!lyricsOnly && viewState.chordScale > .7} canUp={!lyricsOnly && viewState.chordScale < 3} />
-          <Stepper label="和弦圖大小" value={`${Math.round(viewState.diagramScale * 100)}%`} onDown={() => set({ diagramScale: Math.max(.7, Number((viewState.diagramScale - .1).toFixed(1))) })} onUp={() => set({ diagramScale: Math.min(1.6, Number((viewState.diagramScale + .1).toFixed(1))) })} canDown={showDiagrams && viewState.diagramScale > .7} canUp={showDiagrams && viewState.diagramScale < 1.6} />
+          <h4>{t("toolbar.size")}</h4>
+          <Stepper label={t("toolbar.lyricSize")} value={`${Math.round(viewState.zoom * 100)}%`} onDown={() => set({ zoom: Math.max(.75, Number((viewState.zoom - .1).toFixed(2))) })} onUp={() => set({ zoom: Math.min(3, Number((viewState.zoom + .1).toFixed(2))) })} canDown={viewState.zoom > .75} canUp={viewState.zoom < 3} />
+          <Stepper label={t("toolbar.chordSize")} value={`${Math.round(viewState.chordScale * 100)}%`} onDown={() => set({ chordScale: Math.max(.7, Number((viewState.chordScale - .1).toFixed(1))) })} onUp={() => set({ chordScale: Math.min(3, Number((viewState.chordScale + .1).toFixed(1))) })} canDown={!lyricsOnly && viewState.chordScale > .7} canUp={!lyricsOnly && viewState.chordScale < 3} />
+          <Stepper label={t("toolbar.diagramSize")} value={`${Math.round(viewState.diagramScale * 100)}%`} onDown={() => set({ diagramScale: Math.max(.7, Number((viewState.diagramScale - .1).toFixed(1))) })} onUp={() => set({ diagramScale: Math.min(1.6, Number((viewState.diagramScale + .1).toFixed(1))) })} canDown={showDiagrams && viewState.diagramScale > .7} canUp={showDiagrams && viewState.diagramScale < 1.6} />
         </section>
       </ToolMenu>
-      <button className={`auto-scroll-button ${autoScrolling ? "active-button" : ""}`} onClick={(event) => { event.stopPropagation(); onToggleAutoScroll(); }}>{autoScrolling ? "暫停捲動" : "自動捲動"}</button>
-      <button className={`focus-button ${focusMode ? "active-button" : ""}`} aria-pressed={focusMode} title={focusMode ? "離開全螢幕（Esc）" : "全螢幕彈奏"} onClick={(event) => { event.stopPropagation(); onToggleFocus(); }}>{focusMode ? "離開全螢幕" : "全螢幕"}</button>
+      <button className={`auto-scroll-button ${autoScrolling ? "active-button" : ""}`} onClick={(event) => { event.stopPropagation(); onToggleAutoScroll(); }}>{t(autoScrolling ? "toolbar.pauseScroll" : "toolbar.autoScroll")}</button>
+      <button className={`focus-button ${focusMode ? "active-button" : ""}`} aria-pressed={focusMode} title={t(focusMode ? "toolbar.exitFullscreenTitle" : "toolbar.fullscreenTitle")} onClick={(event) => { event.stopPropagation(); onToggleFocus(); }}>{t(focusMode ? "toolbar.exitFullscreen" : "toolbar.fullscreen")}</button>
     </div>
   );
 }
@@ -127,9 +130,9 @@ function Stepper({ label, value, onDown, onUp, canDown, canUp }: { label: string
   return (
     <div className="menu-stepper">
       <span>{label}</span>
-      <button aria-label={`${label}減少`} disabled={!canDown} onClick={onDown}>−</button>
+      <button aria-label={t("toolbar.decrease", { label })} disabled={!canDown} onClick={onDown}>−</button>
       <output aria-live="polite">{value}</output>
-      <button aria-label={`${label}增加`} disabled={!canUp} onClick={onUp}>＋</button>
+      <button aria-label={t("toolbar.increase", { label })} disabled={!canUp} onClick={onUp}>＋</button>
     </div>
   );
 }

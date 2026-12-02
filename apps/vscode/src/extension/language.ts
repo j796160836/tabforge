@@ -44,14 +44,14 @@ function collectDiagnostics(document: vscode.TextDocument): vscode.Diagnostic[] 
   const conflict = capoConflict(parsed);
   return parsed.errors.map((issue) => {
     const line = document.lineAt(Math.min(issue.line - 1, document.lineCount - 1));
-    const chord = issue.message.match(/^無法辨識和弦：(.*)$/)?.[1];
+    const chord = issue.code === "parse.unknownChord" ? String(issue.params?.chord) : undefined;
     const column = chord === undefined ? -1 : line.text.indexOf(`[${chord}]`);
     const range = column >= 0
       ? new vscode.Range(line.lineNumber, column + 1, line.lineNumber, column + 1 + chord!.length)
       : line.range.with(line.range.start.translate(0, line.firstNonWhitespaceCharacterIndex));
     const diagnostic = new vscode.Diagnostic(range, issue.message, issue.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
     diagnostic.source = "譜匠";
-    if (conflict && issue.line === conflict.line && issue.message.includes("x-tune-down")) diagnostic.code = CAPO_CONFLICT;
+    if (conflict && issue.line === conflict.line && issue.code === "parse.capoConflict") diagnostic.code = CAPO_CONFLICT;
     return diagnostic;
   });
 }

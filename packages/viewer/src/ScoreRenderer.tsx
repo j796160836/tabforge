@@ -1,7 +1,9 @@
 import { chordToDegree, keyAt, shapeShift, transposeChord } from "@tabforge/core/transpose";
 import { findVoicing } from "@tabforge/core/chords";
 import type { ChordDisplayMode, DiagramLayout, InlineToken, Instrument, SongDocument } from "@tabforge/core/types";
+import { t } from "@tabforge/core/i18n";
 import { ChordDiagram } from "./ChordDiagram";
+import { useLocale } from "./i18n";
 
 interface Props {
   document: SongDocument;
@@ -22,13 +24,14 @@ interface Props {
 }
 
 export function ScoreRenderer({ document, transpose, capo = document.metadata.capo, displayMode, diagramLayout = "none", instrument = "guitar", zoom, chordScale, diagramScale, columns, onChordClick }: Props) {
+  useLocale();
   const shift = shapeShift(document.metadata.capo, transpose, capo);
   const key = keyAt(document.metadata.key || "C", shift);
   const lyricsOnly = displayMode === "lyrics";
   const layout = displayMode === "name" ? diagramLayout : "none";
   const collected = layout === "right" || layout === "bottom";
   const sheet = (
-    <article className={`score-sheet columns-${columns}${lyricsOnly ? " lyrics-mode" : ""}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
+    <article dir={lyricDirection(document)} className={`score-sheet columns-${columns}${lyricsOnly ? " lyrics-mode" : ""}`} style={{ "--score-zoom": zoom, "--chord-scale": chordScale } as React.CSSProperties}>
       {document.blocks.map((block, blockIndex) => {
         if (block.type === "directive") {
           if (block.name === "comment") return <p className="score-note" key={blockIndex} data-line={blockIndex}>{block.value}</p>;
@@ -52,7 +55,7 @@ export function ScoreRenderer({ document, transpose, capo = document.metadata.ca
               const voicing = findVoicing(chord, instrument);
               return (
                 <span className={`chord-segment mode-${displayMode}${layout === "inline" ? " with-diagram" : ""}`} key={segmentIndex}>
-                  <button className="inline-chord" onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
+                  <button className="inline-chord" onClick={() => onChordClick?.(chord)} title={t("score.viewChord", { chord })}>
                     <span>{label}</span>
                     {layout === "inline" && voicing && <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} />}
                   </button>
@@ -69,15 +72,15 @@ export function ScoreRenderer({ document, transpose, capo = document.metadata.ca
   return (
     <div className={`score-body diagrams-${layout}`}>
       {sheet}
-      <aside className="chord-collection" aria-label="本曲和弦">
-        <h3>本曲和弦</h3>
+      <aside className="chord-collection" aria-label={t("score.songChords")}>
+        <h3>{t("score.songChords")}</h3>
         <div className="chord-collection-grid" style={{ "--diagram-scale": diagramScale } as React.CSSProperties}>
           {songChords(document, shift).map((chord) => {
             const voicing = findVoicing(chord, instrument);
             return (
-              <button className="collected-chord" key={chord} onClick={() => onChordClick?.(chord)} title={`查看 ${chord} 按法`}>
+              <button className="collected-chord" key={chord} onClick={() => onChordClick?.(chord)} title={t("score.viewChord", { chord })}>
                 <span>{chord}</span>
-                {voicing ? <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} /> : <small>尚未收錄</small>}
+                {voicing ? <ChordDiagram voicing={voicing} compact scale={diagramScale} showTitle={false} /> : <small>{t("score.noVoicing")}</small>}
               </button>
             );
           })}
@@ -113,8 +116,21 @@ export function groupInlineTokens(tokens: InlineToken[]) {
 }
 
 function sectionLabel(kind: string) {
-  if (kind.includes("chorus")) return "副歌";
-  if (kind.includes("bridge")) return "橋段";
-  if (kind.includes("verse")) return "主歌";
+  if (kind.includes("chorus")) return t("section.chorus");
+  if (kind.includes("bridge")) return t("section.bridge");
+  if (kind.includes("verse")) return t("section.verse");
   return kind;
+}
+
+/** The song's own writing direction, so a Chinese song stays left-to-right inside the Arabic UI and vice versa. */
+function lyricDirection(document: SongDocument): "rtl" | "ltr" {
+  for (const block of document.blocks) {
+    if (block.type !== "line") continue;
+    for (const token of block.tokens) {
+      if (token.type !== "text") continue;
+      const strong = token.value.match(/[\p{L}]/u)?.[0];
+      if (strong) return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(strong) ? "rtl" : "ltr";
+    }
+  }
+  return "ltr";
 }

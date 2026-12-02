@@ -1,4 +1,5 @@
 import { parseChord } from "./chordpro";
+import { t } from "./i18n";
 import { notePitch } from "./transpose";
 import type { ChordVoicing, Instrument } from "./types";
 import { chordQuality, generateShapes } from "./voicings";
@@ -8,7 +9,16 @@ const TUNINGS: Record<Instrument, string[]> = {
   ukulele: ["G", "C", "E", "A"],
 };
 
-const INSTRUMENT_NAMES: Record<Instrument, string> = { guitar: "吉他", ukulele: "烏克麗麗" };
+/** Instrument name in the current UI language. */
+export function instrumentName(instrument: Instrument): string {
+  return t(instrument === "ukulele" ? "instrument.ukulele" : "instrument.guitar");
+}
+
+/** Display name of a voicing in the current UI language, e.g. "C, Guitar open position". */
+export function voicingName(voicing: Pick<ChordVoicing, "id" | "chord" | "instrument" | "baseFret">): string {
+  const params = { chord: voicing.chord, instrument: instrumentName(voicing.instrument), fret: voicing.baseFret };
+  return voicing.id.startsWith("builtin-") || voicing.baseFret === 1 ? t("voicing.open", params) : t("voicing.fret", params);
+}
 
 // [chord, baseFret, frets relative to baseFret (-1 muted), fingers]
 type VoicingRow = [string, number, number[], number[]];
@@ -66,7 +76,7 @@ function toVoicings(instrument: Instrument, rows: VoicingRow[]): ChordVoicing[] 
     id: `builtin-${instrument}-${chord}`,
     instrument,
     chord,
-    name: `${chord} ${INSTRUMENT_NAMES[instrument]}開放把位`,
+    name: "",
     tuning: TUNINGS[instrument],
     baseFret,
     frets,
@@ -75,7 +85,7 @@ function toVoicings(instrument: Instrument, rows: VoicingRow[]): ChordVoicing[] 
   }));
 }
 
-export const BUILTIN_VOICINGS: ChordVoicing[] = [...toVoicings("guitar", GUITAR), ...toVoicings("ukulele", UKULELE)];
+export const BUILTIN_VOICINGS: ChordVoicing[] = [...toVoicings("guitar", GUITAR), ...toVoicings("ukulele", UKULELE)].map((voicing) => ({ ...voicing, name: voicingName(voicing) }));
 
 const cache = new Map<string, ChordVoicing[]>();
 
@@ -102,7 +112,7 @@ function chordParts(chord: string): { root: number; quality: string; bass?: numb
 export function findVoicings(chord: string, instrument: Instrument = "guitar"): ChordVoicing[] {
   const cacheKey = `${instrument}:${chord}`;
   const cached = cache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) return withNames(cached);
   const parts = chordParts(chord);
   if (!parts) return [];
   // The ukulele has no bass string to carry a slash note, so it plays the chord itself.
@@ -122,12 +132,11 @@ export function findVoicings(chord: string, instrument: Instrument = "guitar"): 
       const highest = fretted.length ? Math.max(...fretted) : 0;
       const baseFret = highest <= 5 ? 1 : lowest;
       const shift = baseFret - 1;
-      const position = baseFret === 1 ? "開放把位" : `第 ${baseFret} 格`;
       return {
         id: `generated-${instrument}-${chord}-${index}`,
         instrument,
         chord,
-        name: `${chord} ${INSTRUMENT_NAMES[instrument]}${position}`,
+        name: "",
         tuning: TUNINGS[instrument],
         baseFret,
         frets: shape.frets.map((fret) => fret > 0 ? fret - shift : fret),
@@ -138,7 +147,12 @@ export function findVoicings(chord: string, instrument: Instrument = "guitar"): 
     });
   const voicings = [...curated, ...generated];
   cache.set(cacheKey, voicings);
-  return voicings;
+  return withNames(voicings);
+}
+
+// Names are filled per call, not cached, so they follow the current UI language.
+function withNames(voicings: ChordVoicing[]): ChordVoicing[] {
+  return voicings.map((voicing) => ({ ...voicing, name: voicingName(voicing) }));
 }
 
 export function findVoicing(chord: string, instrument: Instrument = "guitar"): ChordVoicing | undefined {

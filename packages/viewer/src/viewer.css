@@ -15,7 +15,7 @@
 .score-sheet { --score-zoom: 1; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; font-size: calc(15px * var(--score-zoom)); line-height: 2.5; }
 .score-sheet.columns-2 { column-count: 2; column-gap: 60px; }
 .section-heading { break-after: avoid; margin: 1.8em 0 .65em; font-size: .72em; line-height: 1; color: var(--accent); text-transform: uppercase; letter-spacing: .12em; }
-.section-heading::after { content: ""; display: inline-block; width: 40px; height: 1px; background: var(--accent); vertical-align: middle; margin-left: 10px; opacity: .4; }
+.section-heading::after { content: ""; display: inline-block; width: 40px; height: 1px; background: var(--accent); vertical-align: middle; margin-inline-start: 10px; opacity: .4; }
 .lyric-line { min-height: 2.8em; margin: .3em 0; break-inside: avoid; line-height: 1; }
 .chord-segment { display: inline-grid; grid-template-rows: minmax(1.25em, auto) auto; align-items: end; max-width: 100%; vertical-align: bottom; }
 .chord-spacer { grid-row: 1; min-height: 1.25em; }
@@ -24,7 +24,7 @@
 .inline-chord > span { font-family: Inter, "Segoe UI", sans-serif; font-size: calc(11.7px * var(--chord-scale, 1)); font-weight: 700; white-space: nowrap; }
 .inline-chord .chord-diagram { display: block; flex: none; }
 .with-diagram .inline-chord { align-items: flex-start; gap: 6px; }
-.score-note { border-left: 3px solid var(--sage); padding: 6px 12px; color: var(--muted); background: color-mix(in srgb, var(--sage) 8%, transparent); font-size: .75em; line-height: 1.5; }
+.score-note { border-inline-start: 3px solid var(--sage); padding: 6px 12px; color: var(--muted); background: color-mix(in srgb, var(--sage) 8%, transparent); font-size: .75em; line-height: 1.5; }
 .score-blank { height: .65em; }
 
 .chord-diagram line { stroke: currentColor; stroke-width: 1; opacity: .65; }
@@ -38,7 +38,7 @@
 /* 和弦按法抽屜。 */
 .drawer-backdrop { position: fixed; z-index: 80; inset: 0; background: rgba(0,0,0,.22); display: flex; justify-content: flex-end; }
 .chord-drawer { width: min(390px, 92vw); height: 100%; overflow-y: auto; background: var(--surface); box-shadow: -20px 0 55px rgba(0,0,0,.15); padding: 42px 34px; position: relative; }
-.drawer-close { position: absolute; top: 15px; right: 16px; border: 0; background: transparent; font-size: 24px; }
+.drawer-close { position: absolute; top: 15px; inset-inline-end: 16px; border: 0; background: transparent; font-size: 24px; }
 .chord-drawer h2 { font: 500 42px Georgia, serif; margin: 0 0 18px; }
 .chord-drawer > .chord-diagram { display: block; margin: 0 auto; }
 .chord-drawer > p { text-align: center; color: var(--muted); font-size: 11px; }
@@ -64,7 +64,7 @@
 .tool-menu.open .tool-menu-trigger i { transform: rotate(180deg); }
 .tool-menu-backdrop { position: fixed; inset: 0; z-index: 30; }
 .viewer-tools:has(.tool-menu.open) { z-index: 60; }
-.tool-menu-panel { position: absolute; z-index: 31; top: calc(100% + 8px); left: 0; width: 320px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow), 0 4px 14px rgba(0, 0, 0, .08); }
+.tool-menu-panel { position: absolute; z-index: 31; top: calc(100% + 8px); inset-inline-start: 0; width: 320px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow), 0 4px 14px rgba(0, 0, 0, .08); }
 .tool-menu-panel section { padding: 12px 0; }
 .tool-menu-panel section + section { border-top: 1px dashed var(--line); }
 .tool-menu-panel h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 12px; }
@@ -72,7 +72,7 @@
 .tool-menu-panel button { font-size: 12px; padding: 7px 8px; }
 .key-stepper { display: grid; grid-template-columns: 40px 1fr 40px; gap: 8px; align-items: center; margin-bottom: 10px; }
 .key-stepper output { display: flex; flex-direction: column; align-items: center; font: 700 22px/1.1 Georgia, serif; color: var(--accent-strong); }
-.key-stepper output small { font: 400 10px/1.4 inherit; color: var(--muted); }
+.key-stepper output small { font-family: inherit; font-size: 10px; font-weight: 400; line-height: 1.4; color: var(--muted); }
 .key-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
 .preset-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
 .preset-list button { display: flex; flex-direction: column; align-items: center; gap: 1px; border-radius: 10px; }
@@ -80,12 +80,12 @@
 .preset-list strong { font-size: 15px; }
 .segmented-choice { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 .segmented-choice button { flex: 1; border: 0; border-radius: 0; background: transparent; white-space: nowrap; }
-.segmented-choice button + button { border-left: 1px solid var(--line); }
+.segmented-choice button + button { border-inline-start: 1px solid var(--line); }
 .menu-stepper { display: grid; grid-template-columns: 1fr 36px 52px 36px; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
 .menu-stepper + .menu-stepper { margin-top: 6px; }
 .menu-stepper output { text-align: center; color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .capo-hint { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; color: var(--accent-strong); background: var(--accent-soft); font-size: 12px; }
-.auto-scroll-button { margin-left: auto; border-radius: 999px; }
+.auto-scroll-button { margin-inline-start: auto; border-radius: 999px; }
 @media (max-width: 760px) {
   .tool-menu-backdrop { background: rgba(0, 0, 0, .25); }
   .tool-menu-panel { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 75vh; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
@@ -123,19 +123,22 @@
 :root[data-theme="eink"] .capo-hint { background: #fff; border: 1.5px solid #000; }
 :root[data-theme="eink"] .inline-chord, :root[data-theme="eink"] .section-heading { color: #000; }
 :root[data-theme="eink"] .inline-chord > span { font-weight: 800; }
-:root[data-theme="eink"] .score-note { color: #000; background: #fff; border-left: 4px solid #000; }
+:root[data-theme="eink"] .score-note { color: #000; background: #fff; border-inline-start: 4px solid #000; }
 :root[data-theme="eink"] .chord-diagram line { opacity: 1; }
 :root[data-theme="eink"] .drawer-backdrop { background: rgba(255, 255, 255, .6); }
 :root[data-theme="eink"] .tool-menu-backdrop { background: transparent; }
-:root[data-theme="eink"] .chord-drawer { border-left: 2px solid #000; }
+:root[data-theme="eink"] .chord-drawer { border-inline-start: 2px solid #000; }
 /* 電子紙：分段按鈕的框線由整組負責，整組停用時改成虛線框；停用中的已選項不再是黑底。 */
 :root[data-theme="eink"] .segmented-choice:not(:has(button:enabled)) { border-style: dashed; }
 :root[data-theme="eink"] .segmented-choice button:disabled { border-color: transparent; }
-:root[data-theme="eink"] .segmented-choice:not(:has(button:enabled)) button + button { border-left: 1.5px dashed #999; }
+:root[data-theme="eink"] .segmented-choice:not(:has(button:enabled)) button + button { border-inline-start: 1.5px dashed #999; }
 :root[data-theme="eink"] .segmented-choice:has(button:enabled) button:disabled { outline: 1.5px dashed #000; outline-offset: -4px; }
 :root[data-theme="eink"] .active-button:disabled { color: #000 !important; background: #fff !important; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 
 /* 全螢幕彈奏按鈕；顯示 .focus-title 由宿主頁面決定。 */
 .focus-title { display: none; }
 .focus-button { border-radius: 999px; }
-.auto-scroll-button + .focus-button { margin-left: 0; }
+.auto-scroll-button + .focus-button { margin-inline-start: 0; }
+
+/* Key and chord names read left to right even in a right-to-left UI ("F#", not "#F"). */
+.key-grid button, .preset-list strong, .key-stepper output, .tool-menu-trigger strong, .chord-drawer h2, .collected-chord > span { unicode-bidi: plaintext; }

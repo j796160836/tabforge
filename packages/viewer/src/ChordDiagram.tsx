@@ -1,3 +1,4 @@
+import { t } from "@tabforge/core/i18n";
 import type { ChordVoicing } from "@tabforge/core/types";
 
 interface Props { voicing: ChordVoicing; compact?: boolean; scale?: number; showTitle?: boolean; }
@@ -16,7 +17,7 @@ export function ChordDiagram({ voicing, compact = false, scale = 1, showTitle = 
   const viewWidth = left * 2 + neckWidth;
   const width = viewWidth * safeScale;
   return (
-    <svg className="chord-diagram" width={width} height={height} viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="img" aria-label={`${voicing.chord} 和弦按法`}>
+    <svg className="chord-diagram" width={width} height={height} viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="img" aria-label={t("diagram.label", { chord: voicing.chord })}>
       {showTitle && <text x={viewWidth / 2} y={compact ? 12 : 17} textAnchor="middle" className="diagram-title">{voicing.chord}</text>}
       {voicing.baseFret > 1 && <text x="2" y={top + fretGap} className="base-fret">{voicing.baseFret}fr</text>}
       {voicing.tuning.map((_, string) => (
