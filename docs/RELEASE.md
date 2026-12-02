@@ -151,7 +151,9 @@ storeFile=/Users/<你>/tabforge-signing/tabforge-release.jks
    tag 必須是 `app-v` + `tauri.conf.json` 的版本，不一致時 workflow 會直接失敗。
 3. 到 GitHub 的 **Actions** 分頁看進度，全部完成後到 **Releases** 找到 draft，確認檔案、補上 release notes，再按 **Publish release**。
 
-如果某個平台失敗，修好後可以在 Actions 重新執行該 job，或用 **Run workflow** 手動輸入同一個 tag 重跑。workflow 會沿用既有的 draft release，同名檔案會被覆蓋。
+如果某個平台失敗，修好後可以在 Actions 重新執行該 job，或用 **Run workflow** 手動輸入同一個 tag 重跑。workflow 會沿用既有的 draft release。Android 的檔案會直接覆蓋；桌面版（`tauri-action`）遇到同名檔案會以 `already_exists` 失敗，所以要重跑桌面版，請先在 draft 裡刪掉該平台的舊檔案。
+
+注意：直接在 Actions 按 re-run，用的是 tag 當時那個 commit 的 workflow。如果修的是 workflow 本身，請改用 **Run workflow**、選 `main`，並輸入同一個 tag。
 
 ### Beta / pre-release 版本
 
