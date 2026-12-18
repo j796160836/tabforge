@@ -1,0 +1,27 @@
+{title: 海岸線練習曲}
+{subtitle: 清晨版本}
+{artist: 個人曲庫}
+{composer: Johnny}
+{key: C}
+{original_key: C}
+{x-male-key: C}
+{x-female-key: F}
+{tempo: 82}
+{time: 4/4}
+{capo: 0}
+{x-app-id: sample-coastline}
+{x-tags: 練習,民謠}
+
+{start_of_verse: 主歌 1}
+[C]晨光落在窗邊  [Em7]城市還沒醒來
+[Am]我把昨天的旋律  [F]慢慢唱成海
+[C]沿著安靜街道  [G]走過每個轉彎
+[F]讓風記住答案  [G]再回到[C]岸
+{end_of_verse}
+
+{start_of_chorus: 副歌}
+[F]如果遠方還有光  [G]我會迎著浪
+[Em7]把沒說完的願望  [Am]寫進這一行
+[Dm7]不用華麗的名字  [G7]只要你聽見
+[C]這首歌
+{end_of_chorus}

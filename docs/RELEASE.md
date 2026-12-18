@@ -178,6 +178,13 @@ Windows MSI（WiX）的版號只能是數字（`major.minor.patch.build`），�
 
 上架 Visual Studio Marketplace 尚未自動化，需要時在本機以 `npx vsce publish` 發佈。
 
+## 網站（GitHub Pages）
+
+`.github/workflows/website.yml` 會在 `main` 上的 `apps/website/**`、`packages/**`、`docs/images/**` 有變動時，建置網站並部署到 <https://j796160836.github.io/tabforge/>。
+
+- **一次性設定**：repo 的 Settings → Pages → Build and deployment → Source 選 **GitHub Actions**。
+- **發版不用改網站**：下載按鈕在瀏覽器端讀 GitHub API 的最新 `app-v*`／`vscode-v*` release（含 pre-release，不含 draft），release 按下 **Publish** 後就會出現在網站上。
+
 ## Secrets 一覽
 
 | Secret | 用途 |

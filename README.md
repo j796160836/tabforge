@@ -15,6 +15,7 @@
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-6b4a30" />
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24c8db" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb" />
+  <a href="https://j796160836.github.io/tabforge/"><img alt="Website" src="https://img.shields.io/badge/website-j796160836.github.io%2Ftabforge-d9653b" /></a>
 </p>
 
 <p align="center">
@@ -128,6 +129,7 @@ npm install
 npm run dev     # front end in the browser, no Rust needed
 npm test
 npm run build   # every workspace that has a build script
+npm run site    # the website (apps/website) at http://localhost:1430/tabforge/
 ```
 
 The browser dev mode uses localStorage to emulate the file and preference services, so the front
@@ -178,6 +180,7 @@ An npm workspaces monorepo; the shared packages are consumed as TypeScript sourc
 | `packages/viewer` | `@tabforge/viewer` | React score viewer, chord diagrams, viewer toolbar, chord drawer and `viewer.css` |
 | `apps/app` | `@tabforge/app` | The React + Tauri app (desktop, Android, iOS) |
 | `apps/vscode` | `tabforge` | The VS Code extension: ChordPro language support and the live score preview |
+| `apps/website` | `@tabforge/website` | The website: landing page, live score demo and downloads, prerendered in 12 languages and deployed to GitHub Pages |
 
 ---
 

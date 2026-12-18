@@ -1,0 +1,33 @@
+{title: Harbor Lights}
+{subtitle: @@subtitle@@}
+{artist: TabForge}
+{composer: TabForge}
+{key: G}
+{original_key: G}
+{x-male-key: G}
+{x-female-key: C}
+{tempo: 92}
+{time: 4/4}
+{capo: 0}
+{x-tags: demo,folk}
+
+{start_of_verse: @@verse@@ 1}
+[G]Morning on the water, [Em7]gulls above the bay
+[C]Every little song I know [D]drifts along the way
+[G]Paper in my pocket, [Em7]chords I wrote in pen
+[C]Hum it once to [D]keep it, then I [G]sing it again
+{end_of_verse}
+
+{start_of_chorus: @@chorus@@}
+[C]Harbor lights, [D]carry me home
+[Bm7]Every line I [Em]write is my own
+[Am7]Fold it in a [D/F#]folder, take it [G]anywhere I [G7]go
+[C]Harbor lights, [D]steady and [G]slow
+{end_of_chorus}
+
+{comment: @@tip@@}
+
+{start_of_verse: @@verse@@ 2}
+[G]Evening on the jetty, [Em7]tide is rolling in
+[C]Same old six strings [D]humming like the wind
+{end_of_verse}

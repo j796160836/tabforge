@@ -17,6 +17,7 @@
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-6b4a30" />
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24c8db" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb" />
+  <a href="https://j796160836.github.io/tabforge/"><img alt="Website" src="https://img.shields.io/badge/website-j796160836.github.io%2Ftabforge-d9653b" /></a>
 </p>
 
 <p align="center">

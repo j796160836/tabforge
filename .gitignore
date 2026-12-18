@@ -30,3 +30,6 @@ dist-ssr
 .vscode-test
 apps/vscode/LICENSE
 apps/vscode/LICENSING.md
+
+# Playwright MCP screenshots and snapshots
+.playwright-mcp

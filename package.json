@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @tabforge/app",
+    "site": "npm run dev -w @tabforge/website",
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "tauri": "npm run tauri -w @tabforge/app --",

@@ -1,0 +1,63 @@
+# Builds the website (apps/website) and publishes it to GitHub Pages: https://j796160836.github.io/tabforge/
+#
+# One-time setup: repository Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# The download buttons read the newest published release from the GitHub API in the browser,
+# so a new app release needs no website rebuild.
+
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/website/**"
+      - "packages/**"
+      - "docs/images/**"
+      - "apps/app/src-tauri/icons/128x128@2x.png"
+      - "package-lock.json"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test -w @tabforge/website
+
+      - name: Build
+        run: npm run build -w @tabforge/website
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
